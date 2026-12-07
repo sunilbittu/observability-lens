@@ -7,8 +7,9 @@ and events to a tracemelt collector over OTLP/HTTP.
 
 ```bash
 TRACEMELT_SERVICE_NAME=api \
-TRACEMELT_ENDPOINT=http://127.0.0.1:4318 \
-TRACEMELT_INGEST_TOKEN=... \
+TRACEMELT_ENDPOINT=https://127.0.0.1:4318 \
+TRACEMELT_INGEST_TOKEN="$(scripts/service-token.sh storefront)" \
+REQUESTS_CA_BUNDLE="$PWD/.secrets/tls/ca.crt" \
 tracemelt app.py
 ```
 

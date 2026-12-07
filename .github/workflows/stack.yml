@@ -8,6 +8,8 @@ on:
       - "api/**"
       - "demo/**"
       - "scripts/init-env.sh"
+      - "scripts/init-edge.sh"
+      - "scripts/service-token.sh"
       - "scripts/smoke.sh"
       - "scripts/outage-test.sh"
       - "scripts/backup.sh"
@@ -20,6 +22,8 @@ on:
       - "deploy/**"
       - "api/**"
       - "scripts/init-env.sh"
+      - "scripts/init-edge.sh"
+      - "scripts/service-token.sh"
       - "scripts/smoke.sh"
       - "scripts/outage-test.sh"
 

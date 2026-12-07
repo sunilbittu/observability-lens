@@ -9,11 +9,13 @@ import json
 import os
 import random
 import secrets
+import ssl
 import time
 import urllib.request
 
 ENDPOINT = os.environ["TRACEMELT_ENDPOINT"].rstrip("/")
-TOKEN = os.environ["TRACEMELT_INGEST_TOKEN"]
+TOKENS = dict(entry.split(":", 1) for entry in os.environ["TRACEMELT_INGEST_SERVICE_TOKENS"].split(","))
+SSL_CONTEXT = ssl.create_default_context(cafile=os.environ["TRACEMELT_CA_FILE"])
 MS = 1_000_000
 
 PRODUCTS = ["kettle", "desk-lamp", "notebook", "backpack", "headphones"]
@@ -37,12 +39,12 @@ def resource(service):
     return {"attributes": attrs({"service.name": service, "deployment.environment": "demo"})}
 
 
-def post(path, body):
+def post(path, body, service):
     req = urllib.request.Request(
         ENDPOINT + path, data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN})
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKENS[service]})
     try:
-        urllib.request.urlopen(req, timeout=5).read()
+        urllib.request.urlopen(req, timeout=5, context=SSL_CONTEXT).read()
     except Exception as exc:  # the demo must outlive a collector restart
         print("send failed:", exc, flush=True)
 
@@ -72,14 +74,16 @@ class Batch:
         self.logs.setdefault(service, []).append(rec)
 
     def flush(self):
-        if self.spans:
-            post("/v1/traces", {"resourceSpans": [
-                {"resource": resource(s), "scopeSpans": [{"scope": {"name": "demo"}, "spans": v}]}
-                for s, v in self.spans.items()]})
-        if self.logs:
-            post("/v1/logs", {"resourceLogs": [
-                {"resource": resource(s), "scopeLogs": [{"scope": {"name": "demo"}, "logRecords": v}]}
-                for s, v in self.logs.items()]})
+        for service, spans in self.spans.items():
+            body = {"resourceSpans": [
+                {"resource": resource(service), "scopeSpans": [{"scope": {"name": "demo"}, "spans": spans}]}
+            ]}
+            post("/v1/traces", body, service)
+        for service, records in self.logs.items():
+            body = {"resourceLogs": [
+                {"resource": resource(service), "scopeLogs": [{"scope": {"name": "demo"}, "logRecords": records}]}
+            ]}
+            post("/v1/logs", body, service)
 
 
 def degraded():
@@ -131,15 +135,14 @@ def checkout(b):
 def gauges():
     now = str(time.time_ns())
     slow = degraded()
-    rm = []
     for service, mem, queue in (("storefront", 210, 3), ("inventory", 150, 2), ("payments", 180, 40 if slow else 4)):
         def g(name, unit, value):
             return {"name": name, "unit": unit, "gauge": {"dataPoints": [{"timeUnixNano": now, "asDouble": value}]}}
-        rm.append({"resource": resource(service), "scopeMetrics": [{"scope": {"name": "demo"}, "metrics": [
+        body = {"resourceMetrics": [{"resource": resource(service), "scopeMetrics": [{"scope": {"name": "demo"}, "metrics": [
             g("process.memory.usage", "MiB", mem + random.uniform(-12, 12)),
             g("queue.depth", "{items}", max(0.0, queue + random.uniform(-2, queue * 0.4 + 2))),
-        ]}]})
-    post("/v1/metrics", {"resourceMetrics": rm})
+        ]}]}]}
+        post("/v1/metrics", body, service)
 
 
 def main():

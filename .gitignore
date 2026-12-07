@@ -1,6 +1,7 @@
 .venv/
 site/
 .env
+.secrets/
 __pycache__/
 .pytest_cache/
 backups/

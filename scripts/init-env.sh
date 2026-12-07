@@ -26,3 +26,4 @@ TRACEMELT_COLLECTOR_HEALTH_PORT=13133
 TRACEMELT_API_PORT=8000
 ENV
 echo "wrote .env"
+scripts/init-edge.sh
