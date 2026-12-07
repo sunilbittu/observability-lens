@@ -1101,6 +1101,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1325,6 +1353,26 @@ ignored by git.</p>
 <td>Seconds between evaluation passes, minimum 5. Not written by <code>init-env.sh</code>.</td>
 </tr>
 <tr>
+<td><code>TRACEMELT_HEALTH_CHECK_INTERVAL_SECONDS</code></td>
+<td><code>10</code></td>
+<td>Seconds between ClickHouse <code>SELECT 1</code> health checks, 1 to 300. Not written by <code>init-env.sh</code>.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_CLICKHOUSE_OUTAGE_FAILURES</code></td>
+<td><code>3</code></td>
+<td>Consecutive failed health checks before an outage notification, 1 to 100. Not written by <code>init-env.sh</code>.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_CLICKHOUSE_OUTAGE_COOLDOWN_SECONDS</code></td>
+<td><code>3600</code></td>
+<td>Minimum time between delivered outage notifications, 0 to 604800. Failed or blocked attempts retry after 60 seconds. Not written by <code>init-env.sh</code>.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_CLICKHOUSE_OUTAGE_WEBHOOK_URL</code></td>
+<td><code>http://webhook-sink:8080/alerts</code></td>
+<td>Destination for outage notifications. The usual webhook allowlist and SSRF rules apply. Not written by <code>init-env.sh</code>.</td>
+</tr>
+<tr>
 <td><code>TRACEMELT_WEBHOOK_ALLOWED_HOSTS</code></td>
 <td><code>webhook-sink</code></td>
 <td>Hosts alert webhooks may be sent to. See <a href="../../alerting/rules/#where-webhooks-may-go">webhooks</a>. Not written by <code>init-env.sh</code>.</td>
@@ -1433,6 +1481,10 @@ and <code>LogAttributes['event.name']</code> set.</p>
 300 seconds, 20 log records were sent, the collector was restarted while
 ClickHouse was still down, 20 more records were sent, and all 40 were in
 ClickHouse 26 seconds after it came back, with no duplicates.</p>
+<p>On 2026-12-07 <code>scripts/outage-test.sh 60</code> also passed: the health monitor
+delivered an outage webhook while ClickHouse was stopped, restarting the
+monitor did not duplicate it, and all 40 queued records arrived without
+duplicates after recovery.</p>
 <h2 id="known-limitations">Known limitations</h2>
 <ul>
 <li><strong>A collector started during a ClickHouse outage leaves <code>EventName</code> empty.</strong>
@@ -1443,7 +1495,7 @@ ClickHouse 26 seconds after it came back, with no duplicates.</p>
   before it reaches the on-disk queue. A collector crash loses that window.</li>
 <li><strong>Outages longer than 10 minutes drop data.</strong> Retries are bounded on
   purpose. The <code>collector-export-queue-backlog</code> rule warns when batches are
-  waiting, but a full ClickHouse outage cannot raise an alert.</li>
+  waiting, and the independent health monitor sends outage webhooks.</li>
 <li><strong>Alerting is basic.</strong> See <a href="../../alerting/rules/#limitations">alert limitations</a>.</li>
 <li><strong>One shared ingest token.</strong> No per-service credentials.</li>
 <li><strong>Redaction is a safety net</strong>, see <a href="../../operations/self-observability/#what-is-masked-by-default">what is masked</a>.</li>

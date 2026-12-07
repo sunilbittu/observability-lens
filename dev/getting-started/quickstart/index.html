@@ -1134,6 +1134,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1328,6 +1356,7 @@ api running
 clickhouse  running
 collector   running
 demo    running
+health-monitor  running
 webhook-sink    running
 </code></pre></div>
 <p>The <code>demo</code> profile adds a sample workload (three services that send traces,
@@ -1338,20 +1367,23 @@ out to run without them.</p>
 </code></pre></div>
 <p>Expected output:</p>
 <div class="highlight"><pre><span></span><code>PASS  collector health (200)
+PASS  health monitor healthy (healthy)
 PASS  logs without token rejected (401)
 ...
 PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 </code></pre></div>
-<p>There are 65 <code>PASS</code> lines. Some checks wait for the next metrics scrape or
-alert evaluation, so the test takes up to two minutes. Any <code>FAIL</code> line names the check and what it got.</p>
+<p>There are 66 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
+container health or alert evaluation, so the test takes up to two minutes.
+Any <code>FAIL</code> line names the check and what it got.</p>
 <p>The test sends one span, two log records (one of them an event) and gauges
 over OTLP HTTP, reads them back from ClickHouse and through the query API,
 checks that the API's database user is read-only and limited, that secrets
-are masked and that the stack reports its own metrics, and checks that
-alert rules fire, including a 90% disk-usage calculation, a webhook is
-delivered and a webhook to the cloud metadata address is blocked.</p>
+are masked, that the health monitor is running and that the stack reports
+its own metrics. It also checks that alert rules fire, including a 90%
+disk-usage calculation, a webhook is delivered and a webhook to the cloud
+metadata address is blocked.</p>
 <h2 id="4-send-your-own-telemetry">4. Send your own telemetry</h2>
 <p>Use the <a href="../../instrumentation/sdks/">Node.js or Python SDK</a>, or point any
 OpenTelemetry SDK at the collector:</p>
@@ -1401,6 +1433,10 @@ the shipped rules fire and the receiver prints what it was sent:</p>
 <td>The rules file is invalid. <code>docker compose logs alerts</code> names the rule and the reason.</td>
 </tr>
 <tr>
+<td><code>health-monitor</code> stays unhealthy</td>
+<td>The monitor loop is not updating its state. Check <code>docker compose logs health-monitor</code>; this does not by itself mean ClickHouse is down.</td>
+</tr>
+<tr>
 <td>Smoke test fails at <code>collector health</code></td>
 <td>The collector is still starting or is restarting. Check <code>docker compose logs collector</code>.</td>
 </tr>
@@ -1412,7 +1448,7 @@ the shipped rules fire and the receiver prints what it was sent:</p>
 </table>
 <h2 id="stop-and-clean-up">Stop and clean up</h2>
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w">        </span><span class="c1"># keeps data</span>
-docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w"> </span>-v<span class="w">     </span><span class="c1"># deletes stored telemetry and the collector queue</span>
+docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w"> </span>-v<span class="w">     </span><span class="c1"># deletes telemetry, the collector queue and monitor cooldown state</span>
 </code></pre></div>
 <h2 id="related">Related</h2>
 <ul>

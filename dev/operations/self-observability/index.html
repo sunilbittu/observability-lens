@@ -740,6 +740,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#clickhouse-outage-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ClickHouse outage monitor
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ClickHouse outage monitor">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#limitations_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limitations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-is-masked-by-default" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -752,7 +780,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#limitations_1" class="md-nav__link">
+  <a href="#limitations_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Limitations
@@ -1091,6 +1119,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1153,6 +1209,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#clickhouse-outage-monitor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ClickHouse outage monitor
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ClickHouse outage monitor">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#limitations_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limitations
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-is-masked-by-default" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1165,7 +1249,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#limitations_1" class="md-nav__link">
+  <a href="#limitations_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Limitations
@@ -1277,11 +1361,9 @@ cannot be charted yet.</p>
 <code>clickhouse-too-many-parts</code>.</p>
 <h3 id="limitations">Limitations</h3>
 <ul>
-<li><strong>A full ClickHouse outage cannot raise an alert.</strong> The alert engine reads
-  from ClickHouse, and the collector's own metrics are stored there too. The
-  queue rule catches slow or partly failing storage and tells you afterwards
-  that a backlog happened. To be told that ClickHouse is down, watch the
-  health endpoints from outside the stack.</li>
+<li><strong>The rule engine cannot report a full ClickHouse outage.</strong> The separate
+  health monitor below covers that case. The queue rule catches slow or partly
+  failing storage and tells you afterwards that a backlog happened.</li>
 <li><strong>The disk rule averages used and total bytes independently over five
   minutes</strong>, then fires above 80% used. It is not a per-mount or per-series
   ratio, and missing data or a zero total produces <code>no_data</code>.</li>
@@ -1292,6 +1374,37 @@ cannot be charted yet.</p>
 <li>Percentage math and firing are checked with synthetic 90/100 gauges in
   <code>scripts/smoke.sh</code>; a physically full disk has not been simulated.</li>
 </ul>
+<h2 id="clickhouse-outage-monitor">ClickHouse outage monitor</h2>
+<p>The independent <code>health-monitor</code> service runs <code>SELECT 1</code> every 10 seconds.
+After three consecutive failures it sends a <code>clickhouse-outage</code> webhook through
+the same allowlist and SSRF controls as alert-rule webhooks. It does not depend
+on ClickHouse for notification state.</p>
+<p>The <code>health-monitor-data</code> volume contains a SQLite database with the failure
+count and notification timestamps. A delivered notification is suppressed for
+one hour by default, including across monitor restarts. Failed or blocked
+deliveries are retried after 60 seconds. Recovery resets the failure count and
+is logged, but no resolution webhook is sent.</p>
+<p>With the demo receiver running, inspect delivery with:</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>webhook-sink
+</code></pre></div>
+<p>Expected output during an outage:</p>
+<div class="highlight"><pre><span></span><code>alert 1: clickhouse-outage: SELECT 1 failed 3 consecutive checks; last error: URLError
+</code></pre></div>
+<h3 id="limitations_1">Limitations</h3>
+<ul>
+<li>Outage webhooks are not written to <code>alert_events</code> and do not appear in the
+  Alerts UI.</li>
+<li>The monitor runs on the same host. It cannot detect a total host, Docker
+  daemon or network failure.</li>
+<li>Run exactly one instance. SQLite provides single-node state, not distributed
+  coordination or a general notification outbox.</li>
+<li>The monitor's container health check means its loop is alive, not that
+  ClickHouse is up. The SQLite volume is not included in ClickHouse backups;
+  deleting it resets cooldown history.</li>
+</ul>
+<p>See <a href="../../project/adr/0003-clickhouse-outage-monitor/">ADR 0003</a> for the design
+and <a href="../../reference/configuration/#environment-variables">configuration</a> for
+threshold and webhook settings.</p>
 <h2 id="what-is-masked-by-default">What is masked by default</h2>
 <p>The collector masks sensitive values before anything is stored. This applies
 to span attributes, log attributes, metric data point attributes and log
@@ -1322,7 +1435,7 @@ bodies.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="limitations_1">Limitations</h3>
+<h3 id="limitations_2">Limitations</h3>
 <ul>
 <li><strong>This is a safety net, not a guarantee.</strong> It matches known key names and
   two value shapes. A password in an attribute called <code>p</code>, an email address,

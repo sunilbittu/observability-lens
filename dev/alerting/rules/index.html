@@ -1118,6 +1118,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1295,8 +1323,10 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <li><strong>One webhook attempt.</strong> A failed delivery is recorded and never retried.</li>
 <li><strong>A metric with no data does not fire.</strong> A service that stops reporting is
   not detected.</li>
-<li><strong>It cannot report a ClickHouse outage.</strong> The engine reads from ClickHouse,
-  so while ClickHouse is down no rule is evaluated.</li>
+<li><strong>The rule engine cannot report a ClickHouse outage itself.</strong> It reads from
+  ClickHouse, so no rule is evaluated while ClickHouse is down. The separate
+  <code>health-monitor</code> service sends outage webhooks; these do not appear in the
+  Alerts UI. See <a href="../../operations/self-observability/#clickhouse-outage-monitor">self-observability</a>.</li>
 <li><strong>Run one instance.</strong> Two <code>alerts</code> containers would both fire.</li>
 <li><strong>Rules are a file.</strong> Changing them needs a restart, and there is no audit
   trail of edits. There are no silences.</li>

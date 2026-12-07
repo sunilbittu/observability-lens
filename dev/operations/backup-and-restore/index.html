@@ -1079,6 +1079,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1260,6 +1288,8 @@ statement the test uses, pointed at the real database.</p>
   losing the machine.</li>
 <li><strong>The collector queue is not backed up.</strong> Data waiting in it during a
   restore is delivered afterwards, or lost if the queue volume is lost too.</li>
+<li><strong>The health monitor's SQLite state is not backed up.</strong> Losing the
+  <code>health-monitor-data</code> volume resets outage-notification cooldown history.</li>
 <li><strong>Data newer than the backup is lost</strong> on restore. Telemetry also expires
   after <code>TRACEMELT_RETENTION</code>, so an old backup restores into tables that
   will soon delete those rows.</li>

@@ -1074,6 +1074,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0003-clickhouse-outage-monitor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0003: ClickHouse outage monitor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1219,6 +1247,10 @@ to this repository. Applies to: <code>dev</code>.</p>
 <li><code>metric_percentage</code> alert signal: averages two gauges independently and
   returns their percentage, with missing data and zero denominators handled
   as <code>no_data</code>.</li>
+<li>Independent ClickHouse outage monitor: three failed <code>SELECT 1</code> checks send a
+  webhook even while the rule engine cannot run. SQLite persists cooldowns,
+  failed deliveries retry, and the outage test checks delivery and restart
+  behavior.</li>
 <li><code>scripts/backup.sh</code> and <code>scripts/restore-test.sh</code>, run in CI.</li>
 <li>Node.js and Python SDKs in <code>sdk/</code>, unpublished: thin wrappers over the
   upstream OpenTelemetry SDKs with <code>count</code>, <code>gauge</code>, <code>timing</code> and <code>event</code>
