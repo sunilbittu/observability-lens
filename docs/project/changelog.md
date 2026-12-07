@@ -12,7 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Single-node Docker Compose stack: OpenTelemetry Collector contrib 0.166.0
   writing to ClickHouse 26.8.48.11.
-- OTLP ingest requires a bearer token. Requests without it get HTTP 401.
+- OTLP ingest requires TLS and a named per-service bearer token. The internal
+  shared collector token and invalid requests get HTTP 401 at the edge.
+- Per-token OTLP rate limits return HTTP 429 above the configured allowance.
 - On-disk collector export queue with bounded retries.
 - One-shot `schema-init` job creates the exporter's tables, so the collector
   can start and queue data while ClickHouse is down.
@@ -72,6 +74,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The ingest edge resolves the collector at request time, so a collector
+  restart does not leave NGINX sending to a stale container IP address.
 - Broken link to a missing roadmap page, which made `mkdocs build --strict`
   fail.
 - Unclosed code block in the quickstart.

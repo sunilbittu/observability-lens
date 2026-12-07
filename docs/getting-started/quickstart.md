@@ -24,10 +24,14 @@ Expected output:
 
 ```text
 wrote .env
+wrote TLS certificates and per-service ingest credentials
 ```
 
-The script generates an ingest token and a ClickHouse password. It refuses to
-overwrite an existing `.env`.
+The script generates ClickHouse credentials, an internal collector token,
+named tokens for each sender and a local development CA. It refuses to
+overwrite an existing `.env`. On an older installation, run
+`scripts/init-edge.sh` to add the TLS material and named tokens without
+changing existing secrets.
 
 ## 2. Start the stack
 
@@ -44,13 +48,16 @@ api	running
 clickhouse	running
 collector	running
 demo	running
+edge	running
 health-monitor	running
+ingest-auth	running
 webhook-sink	running
 ```
 
 The `demo` profile adds a sample workload (three services that send traces,
 logs, events and gauges) and a receiver for alert webhooks. Leave the flag
-out to run without them.
+out to run without them. Only the `edge` service publishes OTLP, and TLS is
+required on both OTLP ports.
 
 ## 3. Run the smoke test
 
@@ -65,31 +72,39 @@ PASS  collector health (200)
 PASS  health monitor healthy (healthy)
 PASS  logs without token rejected (401)
 ...
+PASS  internal shared token rejected at edge (401)
+PASS  per-service rate limit returns 429 (1)
+...
 PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 66 `PASS` lines. Some checks wait for the next metrics scrape,
+There are 68 `PASS` lines. Some checks wait for the next metrics scrape,
 container health or alert evaluation, so the test takes up to two minutes.
 Any `FAIL` line names the check and what it got.
 
 The test sends one span, two log records (one of them an event) and gauges
-over OTLP HTTP, reads them back from ClickHouse and through the query API,
-checks that the API's database user is read-only and limited, that secrets
-are masked, that the health monitor is running and that the stack reports
-its own metrics. It also checks that alert rules fire, including a 90%
-disk-usage calculation, a webhook is delivered and a webhook to the cloud
-metadata address is blocked.
+over OTLP HTTPS, reads them back from ClickHouse and through the query API,
+and checks named-token authentication and rate limiting. It verifies that
+the API's database user is read-only and limited, that secrets are masked,
+that the health monitor is running and that the stack reports its own
+metrics. It also checks that alert rules fire, including a 90% disk-usage
+calculation, a webhook is delivered and a webhook to the cloud metadata
+address is blocked.
 
 ## 4. Send your own telemetry
 
 Use the [Node.js or Python SDK](../instrumentation/sdks.md), or point any
-OpenTelemetry SDK at the collector:
+OpenTelemetry SDK at the TLS edge. Select a named token and trust the local
+CA:
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $(grep TRACEMELT_INGEST_TOKEN .env | cut -d= -f2)"
+export TRACEMELT_INGEST_TOKEN="$(scripts/service-token.sh storefront)"
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $TRACEMELT_INGEST_TOKEN"
+export NODE_EXTRA_CA_CERTS="$PWD/.secrets/tls/ca.crt"  # Node.js
+export REQUESTS_CA_BUNDLE="$PWD/.secrets/tls/ca.crt"   # Python
 ```
 
 ## 5. Look at it
@@ -149,6 +164,7 @@ docker compose down -v     # deletes telemetry, the collector queue and monitor 
 
 ## Related
 
+- [Ingest TLS, credentials and rate limits](../operations/ingest-security.md)
 - [Node.js and Python SDKs](../instrumentation/sdks.md)
 - [Use the web UI](../using-tracemelt/ui.md)
 - [Alert rules and limitations](../alerting/rules.md)

@@ -8,23 +8,27 @@ cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
 
 outage="${1:-300}"
-http="http://127.0.0.1:${TRACEMELT_OTLP_HTTP_PORT:-4318}"
+http="https://127.0.0.1:${TRACEMELT_OTLP_HTTP_PORT:-4318}"
 health="http://127.0.0.1:${TRACEMELT_COLLECTOR_HEALTH_PORT:-13133}"
 run="outage-$(date +%s)-$RANDOM"
 fail=0
+outage_token=$(python3 -c 'import os; print(dict(entry.split(":", 1) for entry in os.environ["TRACEMELT_INGEST_SERVICE_TOKENS"].split(","))["outage"])')
 
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1 ($3)"; else echo "FAIL  $1: expected $2, got $3"; fail=1; fi; }
 ch() {
   docker compose exec -T clickhouse sh -c \
     'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" -q "$1"' _ "$1"
 }
-send() { # first last -> number of requests answered 200
-  local ok=0 i code
+send() { # first last -> number of requests answered 200, retrying rate limits
+  local ok=0 i code attempt
   for i in $(seq "$1" "$2"); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$http/v1/logs" \
-      -H 'Content-Type: application/json' -H "Authorization: Bearer $TRACEMELT_INGEST_TOKEN" \
-      --data '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"'"$run"'"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","body":{"stringValue":"record '"$i"'"}}]}]}]}')
-    [ "$code" = 200 ] && ok=$((ok + 1))
+    for attempt in $(seq 1 15); do
+      code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -X POST "$http/v1/logs" \
+        -H 'Content-Type: application/json' -H "Authorization: Bearer $outage_token" \
+        --data '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"'"$run"'"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","body":{"stringValue":"record '"$i"'"}}]}]}]}')
+      if [ "$code" = 200 ]; then ok=$((ok + 1)); break; fi
+      case "$code" in 429|502|503|504) sleep 1 ;; *) break ;; esac
+    done
   done
   echo "$ok"
 }
@@ -41,6 +45,9 @@ monitor_demo=0
 alerts_before=0
 if [ "$(docker compose ps --status running --format '{{.Service}}' webhook-sink 2>/dev/null)" = "webhook-sink" ]; then
   monitor_demo=1
+  # This destructive test needs a fresh notification even after a recent real outage.
+  docker compose exec -T health-monitor python -c \
+    'import os,sqlite3; db=os.environ["TRACEMELT_HEALTH_MONITOR_STATE"]; conn=sqlite3.connect(db); conn.execute("UPDATE monitor_state SET consecutive_failures=0, firing=0, last_attempt=NULL, last_delivered=NULL WHERE id=1"); conn.commit(); conn.close()'
   alerts_before=$(outage_alerts)
 fi
 

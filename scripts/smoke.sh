@@ -5,13 +5,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
 
-http="http://127.0.0.1:${TRACEMELT_OTLP_HTTP_PORT:-4318}"
+http="https://127.0.0.1:${TRACEMELT_OTLP_HTTP_PORT:-4318}"
 health="http://127.0.0.1:${TRACEMELT_COLLECTOR_HEALTH_PORT:-13133}"
 run="smoke-$(date +%s)-$RANDOM"
 trace_id=$(openssl rand -hex 16)
 span_id=$(openssl rand -hex 8)
 now="$(date +%s)000000000"
 fail=0
+service_token() { python3 -c 'import sys; print(dict(entry.split(":", 1) for entry in sys.argv[1].split(","))[sys.argv[2]])' "$TRACEMELT_INGEST_SERVICE_TOKENS" "$1"; }
+smoke_token=$(service_token smoke)
+rate_token=$(service_token rate-smoke)
 
 check() { # name expected actual
   if [ "$2" = "$3" ]; then echo "PASS  $1 ($3)"; else echo "FAIL  $1: expected $2, got $3"; fail=1; fi
@@ -19,7 +22,7 @@ check() { # name expected actual
 post() { # path token body -> http status
   local auth=()
   [ -n "$2" ] && auth=(-H "Authorization: Bearer $2")
-  curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$http$1" \
+  curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -X POST "$http$1" \
     -H 'Content-Type: application/json' ${auth[@]+"${auth[@]}"} --data "$3"
 }
 ch() {
@@ -57,11 +60,21 @@ check "collector health"            200 "$(curl -s -o /dev/null -w '%{http_code}
 wait_healthy "health monitor healthy" health-monitor
 check "logs without token rejected"   401 "$(post /v1/logs '' "$logs")"
 check "logs with wrong token rejected" 401 "$(post /v1/logs wrong-token "$logs")"
+check "internal shared token rejected at edge" 401 "$(post /v1/logs "$TRACEMELT_INGEST_TOKEN" "$logs")"
 check "traces without token rejected" 401 "$(post /v1/traces '' "$traces")"
 check "metrics without token rejected" 401 "$(post /v1/metrics '' "$metrics")"
-check "traces accepted"  200 "$(post /v1/traces  "$TRACEMELT_INGEST_TOKEN" "$traces")"
-check "logs accepted"    200 "$(post /v1/logs    "$TRACEMELT_INGEST_TOKEN" "$logs")"
-check "metrics accepted" 200 "$(post /v1/metrics "$TRACEMELT_INGEST_TOKEN" "$metrics")"
+check "traces accepted"  200 "$(post /v1/traces  "$smoke_token" "$traces")"
+check "logs accepted"    200 "$(post /v1/logs    "$smoke_token" "$logs")"
+check "metrics accepted" 200 "$(post /v1/metrics "$smoke_token" "$metrics")"
+
+rate_logs=${logs//$run/$run-rate}
+rate_logs=${rate_logs//$trace_id/$(openssl rand -hex 16)}
+rate_limited=0
+for i in $(seq 1 70); do
+  code=$(post /v1/logs "$rate_token" "$rate_logs")
+  if [ "$code" = 429 ]; then rate_limited=1; break; fi
+done
+check "per-service rate limit returns 429" 1 "$rate_limited"
 
 wait_count "trace stored"               "SELECT count() FROM otel_traces WHERE ServiceName='$run' AND TraceId='$trace_id'"
 wait_count "log stored with trace id"   "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body='smoke log' AND TraceId='$trace_id'"
@@ -86,7 +99,7 @@ reader() { # runs SQL as the API's read-only user, prints the ClickHouse error c
 check "api health"                        200 "$(get_code /health '')"
 check "api without token rejected"        401 "$(get_code /traces '')"
 check "api with wrong token rejected"     401 "$(get_code /traces wrong-token)"
-check "api with ingest token rejected"    401 "$(get_code /traces "$TRACEMELT_INGEST_TOKEN")"
+check "api with ingest token rejected"    401 "$(get_code /traces "$smoke_token")"
 check "api rejects malformed trace id"    422 "$(get_code "/traces/not-a-trace-id" "$TRACEMELT_API_TOKEN")"
 check "api unknown trace is 404"          404 "$(get_code "/traces/00000000000000000000000000000000" "$TRACEMELT_API_TOKEN")"
 check "api lists the trace"               1 "$(get "/traces?service=$run" | count)"
@@ -119,7 +132,7 @@ check "large result killed by row limit"  "Code: 396" "$(reader "SELECT number F
 secrets='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$now"'","severityText":"INFO","body":{"stringValue":"redaction probe paid with 4111111111111111 header Authorization: Bearer abcdef1234567890"},"attributes":[
   {"key":"user.password","value":{"stringValue":"hunter2"}},{"key":"http.request.header.cookie","value":{"stringValue":"sid=abc"}},
   {"key":"gen_ai.usage.input_tokens","value":{"stringValue":"1234"}},{"key":"order.id","value":{"stringValue":"ord-42"}}]}]}]}]}'
-check "log with secrets accepted" 200 "$(post /v1/logs "$TRACEMELT_INGEST_TOKEN" "$secrets")"
+check "log with secrets accepted" 200 "$(post /v1/logs "$smoke_token" "$secrets")"
 probe="ServiceName='$run' AND Body LIKE 'redaction probe%'"
 wait_count "redaction probe stored"            "SELECT count() FROM otel_logs WHERE $probe"
 check "card number masked in the log body"     0 "$(ch "SELECT countIf(Body LIKE '%4111111111111111%') FROM otel_logs WHERE $probe")"
@@ -151,11 +164,11 @@ disk_metrics='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics
  {"name":"smoke.disk.used","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":90}]}},
  {"name":"smoke.disk.total","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":100}]}}
 ]}]}]}'
-check "disk percentage inputs accepted" 200 "$(post /v1/metrics "$TRACEMELT_INGEST_TOKEN" "$disk_metrics")"
+check "disk percentage inputs accepted" 200 "$(post /v1/metrics "$smoke_token" "$disk_metrics")"
 wait_count "disk used gauge stored"  "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.disk.used'"
 wait_count "disk total gauge stored" "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.disk.total'"
 marker='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","severityText":"INFO","body":{"stringValue":"tracemelt-smoke-alert"}}]}]}]}'
-check "alert marker accepted" 200 "$(post /v1/logs "$TRACEMELT_INGEST_TOKEN" "$marker")"
+check "alert marker accepted" 200 "$(post /v1/logs "$smoke_token" "$marker")"
 alert_rows() { # rule kind outcome -> 1 once such a row exists since this run began
   ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='$1' AND Kind='$2' AND Outcome='$3' AND Timestamp >= toDateTime($alert_start)" 2>/dev/null || echo 0
 }

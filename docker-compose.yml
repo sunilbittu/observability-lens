@@ -76,9 +76,7 @@ services:
       - ./deploy/collector/config.yaml:/etc/otelcol/config.yaml:ro
       - collector-queue:/var/lib/otelcol/queue
     ports:
-      # Bound to loopback by default. Put TLS in front before binding wider.
-      - "${TRACEMELT_BIND:-127.0.0.1}:${TRACEMELT_OTLP_GRPC_PORT:-4317}:4317"
-      - "${TRACEMELT_BIND:-127.0.0.1}:${TRACEMELT_OTLP_HTTP_PORT:-4318}:4318"
+      # OTLP is published only through the TLS edge. Health remains loopback-only.
       - "127.0.0.1:${TRACEMELT_COLLECTOR_HEALTH_PORT:-13133}:13133"
     depends_on:
       clickhouse:
@@ -87,6 +85,52 @@ services:
         condition: service_completed_successfully
       schema-init:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  ingest-auth:
+    build: ./api
+    image: tracemelt/api:dev
+    command: ["python", "-m", "app.ingest_auth"]
+    environment:
+      TRACEMELT_INGEST_SERVICE_TOKENS: ${TRACEMELT_INGEST_SERVICE_TOKENS:?run scripts/init-edge.sh}
+    mem_limit: 64m
+    read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  edge:
+    image: nginx:1.29.0-alpine
+    environment:
+      TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
+      TRACEMELT_INGEST_RATE_PER_MINUTE: ${TRACEMELT_INGEST_RATE_PER_MINUTE:-300}
+      TRACEMELT_INGEST_RATE_BURST: ${TRACEMELT_INGEST_RATE_BURST:-50}
+    volumes:
+      - ./deploy/edge/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./.secrets/tls/server.crt:/etc/nginx/tls/server.crt:ro
+      - ./.secrets/tls/server.key:/etc/nginx/tls/server.key:ro
+    ports:
+      - "${TRACEMELT_BIND:-127.0.0.1}:${TRACEMELT_OTLP_GRPC_PORT:-4317}:4317"
+      - "${TRACEMELT_BIND:-127.0.0.1}:${TRACEMELT_OTLP_HTTP_PORT:-4318}:4318"
+    tmpfs:
+      - /etc/nginx/conf.d
+      - /var/cache/nginx
+      - /var/run
+    read_only: true
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -q -O /dev/null https://127.0.0.1:4318/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      collector:
+        condition: service_started
+      ingest-auth:
+        condition: service_healthy
     restart: unless-stopped
 
   api:
@@ -182,15 +226,17 @@ services:
     image: python:3.12.16-slim-bookworm
     command: ["python", "-u", "/demo/generate.py"]
     environment:
-      TRACEMELT_ENDPOINT: http://collector:4318
-      TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
+      TRACEMELT_ENDPOINT: https://edge:4318
+      TRACEMELT_INGEST_SERVICE_TOKENS: ${TRACEMELT_INGEST_SERVICE_TOKENS:?run scripts/init-edge.sh}
+      TRACEMELT_CA_FILE: /demo/ca.crt
     volumes:
       - ./demo/generate.py:/demo/generate.py:ro
+      - ./.secrets/tls/ca.crt:/demo/ca.crt:ro
     user: "10001:10001"
     read_only: true
     mem_limit: 64m
     depends_on:
-      - collector
+      - edge
     restart: unless-stopped
 
   # Receives the demo alert webhooks and prints them. Not published to the host.

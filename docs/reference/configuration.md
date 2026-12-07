@@ -8,14 +8,17 @@
 
 | Port | Service | Bound to | Purpose |
 |---|---|---|---|
-| 4317 | collector | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP gRPC, bearer token required |
-| 4318 | collector | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP HTTP, bearer token required |
+| 4317 | edge | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP gRPC over TLS, named bearer token and rate limit required |
+| 4318 | edge | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP HTTP over TLS, named bearer token and rate limit required |
 | 13133 | collector | `127.0.0.1` only | Health check, no authentication |
 | 8000 | api | `127.0.0.1` only | [Web UI](../using-tracemelt/ui.md) and [query API](../api/query-api.md). Data requires the API token or a session. |
 | 8123, 9000 | ClickHouse | not published | Reachable only on the Compose network |
 
-The stack has no TLS. Keep `TRACEMELT_BIND` on loopback unless a TLS
-terminating proxy sits in front of the collector.
+The collector has no published OTLP ports. NGINX terminates TLS and applies
+named-token authentication and per-token rate limits before forwarding to the
+collector. See [ingest security](../operations/ingest-security.md). Keep
+`TRACEMELT_BIND` on loopback unless the edge and its certificate are intended
+for external clients.
 
 ## Environment variables
 
@@ -24,7 +27,10 @@ ignored by git.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRACEMELT_INGEST_TOKEN` | generated | Bearer token every OTLP request must carry. One shared token for all senders. |
+| `TRACEMELT_INGEST_TOKEN` | generated | Internal collector token set by the edge after authentication. Rejected when sent directly to the edge. |
+| `TRACEMELT_INGEST_SERVICE_TOKENS` | generated | Comma-separated `service:token` credentials accepted at the edge. See [ingest security](../operations/ingest-security.md). |
+| `TRACEMELT_INGEST_RATE_PER_MINUTE` | `300` | Sustained OTLP requests per minute for each named token. Not written by `init-env.sh`. |
+| `TRACEMELT_INGEST_RATE_BURST` | `50` | Burst allowance above the sustained per-token rate. Excess requests get HTTP 429. Not written by `init-env.sh`. |
 | `TRACEMELT_CLICKHOUSE_USER` | `tracemelt` | ClickHouse user, created on first start. |
 | `TRACEMELT_CLICKHOUSE_PASSWORD` | generated | Password for that user. |
 | `TRACEMELT_CLICKHOUSE_READER_PASSWORD` | generated | Password of the read-only ClickHouse user `tracemelt_reader` that the query API uses. Can be changed later; restart `clickhouse` and `api`. |
@@ -101,10 +107,13 @@ duplicates after recovery.
   purpose. The `collector-export-queue-backlog` rule warns when batches are
   waiting, and the independent health monitor sends outage webhooks.
 - **Alerting is basic.** See [alert limitations](../alerting/rules.md#limitations).
-- **One shared ingest token.** No per-service credentials.
+- **Static ingest credentials.** Named tokens live in the environment; there
+  are no central service accounts or enforcement of `service.name` resource
+  attributes. See [ingest security](../operations/ingest-security.md#limitations).
 - **Redaction is a safety net**, see [what is masked](../operations/self-observability.md#what-is-masked-by-default).
 - **Backups are manual**, see [back up and restore](../operations/backup-and-restore.md#limitations).
-- **No TLS** and no rate limits.
+- **Development TLS only.** The local CA is self-signed; automatic certificate
+  rotation and mutual TLS are not implemented.
 
 ## Related
 
