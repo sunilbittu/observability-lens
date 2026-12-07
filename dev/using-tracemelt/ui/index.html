@@ -810,6 +810,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1163,6 +1191,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1274,8 +1330,8 @@
 <h1 id="use-the-web-ui">Use the web UI</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Checked by hand in Chrome on 2026-11-27 against the demo workload. There
-are no automated browser tests yet. Applies to: <code>dev</code>.</p>
+<p>The login flow and views are covered by <code>scripts/smoke.sh</code> as of
+2026-12-08. There are no automated browser-rendering tests. Applies to: <code>dev</code>.</p>
 </div>
 <p>The UI is static HTML, CSS and JavaScript served by the query API. It makes no
 third-party requests.</p>
@@ -1287,13 +1343,15 @@ third-party requests.</p>
 </code></pre></div>
 </li>
 <li>
-<p>Open <code>http://127.0.0.1:8000/</code>.</p>
+<p>Trust <code>.secrets/tls/ca.crt</code> and open <code>https://127.0.0.1:8000/</code>.</p>
 </li>
-<li>Paste the value of <code>TRACEMELT_API_TOKEN</code> from <code>.env</code> and choose <strong>Sign in</strong>.</li>
+<li>Sign in with <code>TRACEMELT_DEX_USER_EMAIL</code> and
+   <code>TRACEMELT_DEX_USER_PASSWORD</code> from <code>.env</code>, then approve the login.</li>
 </ol>
-<p>The token is exchanged for an <code>HttpOnly</code>, <code>SameSite=Strict</code> session cookie
-that lasts 12 hours. The token is not kept in browser storage. A wrong token
-shows "That token was not accepted."</p>
+<p>oauth2-proxy issues an <code>HttpOnly</code>, <code>Secure</code>, host-prefixed session cookie.
+The OIDC tokens and password are not kept in browser storage. Sign out returns
+to the proxy's login flow. See <a href="../../operations/oidc/">OIDC</a> for external
+provider settings and API examples.</p>
 <h2 id="views">Views</h2>
 <table>
 <thead>
@@ -1347,11 +1405,9 @@ every 10 seconds while the tab is visible.</p>
 minutes out of every 12, so failed <code>POST /checkout</code> traces appear regularly.</p>
 <h2 id="limitations">Limitations</h2>
 <ul>
-<li>One shared token signs everyone in. There are no users or roles.</li>
-<li>The session cannot be revoked on its own. Changing <code>TRACEMELT_API_TOKEN</code>
-  and restarting the API ends every session.</li>
-<li>Over plain HTTP the cookie is not marked <code>Secure</code>. Set
-  <code>TRACEMELT_COOKIE_SECURE=1</code> when serving the UI over HTTPS.</li>
+<li>Every authenticated user is a viewer. There are no roles, teams or audit log.</li>
+<li>Only local Dex is verified. External provider compatibility has not been
+  tested, and there is no back-channel logout or group synchronization.</li>
 <li>Alerts are read-only: rules are edited in a file, see <a href="../../alerting/rules/">Alert rules</a>.</li>
 <li>No Dashboards or Infrastructure views. Sum metrics and histograms
   are listed but cannot be charted.</li>

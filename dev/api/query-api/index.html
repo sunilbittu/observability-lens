@@ -706,6 +706,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1185,6 +1213,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1318,32 +1374,36 @@
 <h1 id="query-api-reference">Query API reference</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Verified on 2026-11-27 by <code>scripts/smoke.sh</code> and the unit tests in
+<p>Verified on 2026-12-08 by <code>scripts/smoke.sh</code> and the unit tests in
 <code>api/tests</code>. Paths and response fields may change without notice. Applies
 to: <code>dev</code>.</p>
 </div>
-<p>The query API is a read-only HTTP service over the <code>otel_*</code> tables. It listens
-on <code>127.0.0.1:8000</code> by default.</p>
+<p>The query API is a read-only HTTP service over the <code>otel_*</code> tables. It has no
+published host port; NGINX exposes it with oauth2-proxy over HTTPS on
+<code>https://127.0.0.1:8000</code> by default.</p>
 <h2 id="authentication">Authentication</h2>
-<p>Every endpoint except <code>/api/health</code> and <code>POST /api/session</code> requires
-<code>Authorization: Bearer &lt;TRACEMELT_API_TOKEN&gt;</code> or the session cookie described
-below. A missing or wrong token returns
-<code>401</code>. The ingest token is not accepted.</p>
-<p>This single shared token is a temporary guard. There are no users, roles or
-audit log yet.</p>
-<div class="highlight"><pre><span></span><code><span class="nv">TOKEN</span><span class="o">=</span><span class="k">$(</span>grep<span class="w"> </span>TRACEMELT_API_TOKEN<span class="w"> </span>.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="k">)</span>
-curl<span class="w"> </span>-s<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8000/api/services"</span>
+<p>Every endpoint except <code>GET /api/health</code> and <code>GET /api/auth-mode</code> requires an
+authenticated OIDC session. Missing authentication returns <code>401</code>; browser
+requests go to the login flow. The old API and ingest tokens are not accepted.
+There is one viewer level and no roles or audit log yet.</p>
+<p>Log in through the local Dex provider and use the resulting proxy cookie:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">TRACEMELT_OIDC_BASE_URL</span><span class="o">=</span>https://127.0.0.1:8000
+<span class="nv">JAR</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span>
+python3<span class="w"> </span>scripts/oidc-login.py<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span>
+curl<span class="w"> </span>--cacert<span class="w"> </span>.secrets/tls/ca.crt<span class="w"> </span>-b<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"</span><span class="nv">$TRACEMELT_OIDC_BASE_URL</span><span class="s2">/api/services"</span>
+rm<span class="w"> </span>-f<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span>
 </code></pre></div>
 <p>Expected output after the smoke test has run, with your own service names:</p>
-<div class="highlight"><pre><span></span><code>[{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
+<div class="highlight"><pre><span></span><code>OIDC login succeeded
+[{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
 </code></pre></div>
+<p>See <a href="../../operations/oidc/">OIDC</a> for external provider configuration.</p>
 <h2 id="browser-session">Browser session</h2>
-<p>The web UI signs in with <code>POST /api/session</code> and a JSON body
-<code>{"token": "&lt;TRACEMELT_API_TOKEN&gt;"}</code>. A correct token returns <code>204</code> and sets
-the cookie <code>tracemelt_session</code> (<code>HttpOnly</code>, <code>SameSite=Strict</code>, 12 hours). The
-cookie value is derived from the token and is not the token. <code>DELETE
-/api/session</code> clears it. <code>GET /api/session</code> returns <code>{"signed_in": true}</code> or
-<code>401</code>.</p>
+<p>oauth2-proxy issues an <code>HttpOnly</code>, <code>Secure</code>, host-prefixed session cookie.
+<code>GET /api/session</code> returns <code>{"signed_in": true}</code> when that cookie is valid.
+<code>POST</code> and <code>DELETE /api/session</code> return <code>410</code>: login and logout belong to the
+proxy, not the old token-session API.</p>
 <h2 id="endpoints">Endpoints</h2>
 <p>All endpoints are <code>GET</code> and return a JSON array.</p>
 <table>
@@ -1491,7 +1551,7 @@ concatenated into a statement.</p>
   trace duration only when the root span covers the whole trace.</li>
 <li><code>q</code> is a substring scan, not an indexed search. On large tables it will hit
   the 10 second limit.</li>
-<li>No pagination, no caching, no CORS, no TLS.</li>
+<li>No pagination, caching, CORS or legacy API-token authentication mode.</li>
 <li>Error responses carry a short reason only. Details are in <code>docker compose logs api</code>.</li>
 </ul>
 <h2 id="related">Related</h2>

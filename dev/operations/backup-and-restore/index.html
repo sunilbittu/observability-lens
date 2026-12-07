@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://sunilbittu.github.io/observability-lens/dev/operations/backup-and-restore/">
       
       
-        <link rel="prev" href="../ingest-security/">
+        <link rel="prev" href="../oidc/">
       
       
         <link rel="next" href="../../api/query-api/">
@@ -705,6 +705,34 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -1163,6 +1191,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1346,6 +1402,8 @@ statement the test uses, pointed at the real database.</p>
   restore is delivered afterwards, or lost if the queue volume is lost too.</li>
 <li><strong>The health monitor's SQLite state is not backed up.</strong> Losing the
   <code>health-monitor-data</code> volume resets outage-notification cooldown history.</li>
+<li><strong>Local Dex state is not backed up.</strong> Losing <code>dex-data</code> resets the development
+  provider's signing keys and login state and requires a new OIDC login.</li>
 <li><strong>Data newer than the backup is lost</strong> on restore. Telemetry also expires
   after <code>TRACEMELT_RETENTION</code>, so an old backup restores into tables that
   will soon delete those rows.</li>

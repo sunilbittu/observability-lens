@@ -706,6 +706,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1158,6 +1186,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1276,6 +1332,9 @@ to this repository. Applies to: <code>dev</code>.</p>
 <li>OTLP ingest requires TLS and a named per-service bearer token. The internal
   shared collector token and invalid requests get HTTP 401 at the edge.</li>
 <li>Per-token OTLP rate limits return HTTP 429 above the configured allowance.</li>
+<li>OIDC for the UI and API: oauth2-proxy with local Dex, HTTPS-only access,
+  verified identity headers, secure proxy cookies and no direct API port.
+  Legacy API-token login is rejected externally.</li>
 <li>On-disk collector export queue with bounded retries.</li>
 <li>One-shot <code>schema-init</code> job creates the exporter's tables, so the collector
   can start and queue data while ClickHouse is down.</li>
@@ -1335,6 +1394,8 @@ to this repository. Applies to: <code>dev</code>.</p>
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Development certificates now include CA and server key-usage extensions
+  required by Python 3.14's stricter TLS verification.</li>
 <li>The ingest edge resolves the collector at request time, so a collector
   restart does not leave NGINX sending to a stale container IP address.</li>
 <li>Broken link to a missing roadmap page, which made <code>mkdocs build --strict</code>

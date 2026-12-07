@@ -784,6 +784,34 @@
   
   
     <li class="md-nav__item">
+      <a href="operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1137,6 +1165,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1250,12 +1306,12 @@ self-hostable and licensed under Apache-2.0.</p>
 <td>prototype, verified 2026-12-07</td>
 </tr>
 <tr>
-<td>Query API (read-only, token guarded, gauges only for metrics)</td>
-<td>prototype, verified 2026-11-27</td>
+<td>Query API (read-only, OIDC protected, gauges only for metrics)</td>
+<td>prototype, verified 2026-12-08</td>
 </tr>
 <tr>
-<td>Web UI (overview, traces with waterfall, logs, gauge metrics, events)</td>
-<td>prototype, checked by hand 2026-11-27</td>
+<td>Web UI (overview, traces with waterfall, logs, gauge metrics, events), OIDC login</td>
+<td>prototype, verified 2026-12-08</td>
 </tr>
 <tr>
 <td>Alert engine (four threshold signals, webhook with an allowlist) and independent ClickHouse outage monitor; see <a href="alerting/rules/#limitations">limitations</a></td>

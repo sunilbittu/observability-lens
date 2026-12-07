@@ -29,6 +29,10 @@
          <lastmod>2026-12-07</lastmod>
     </url>
     <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/oidc/</loc>
+         <lastmod>2026-12-07</lastmod>
+    </url>
+    <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/self-observability/</loc>
          <lastmod>2026-12-07</lastmod>
     </url>
@@ -54,6 +58,10 @@
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0004-ingest-edge/</loc>
+         <lastmod>2026-12-07</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0005-oidc-proxy/</loc>
          <lastmod>2026-12-07</lastmod>
     </url>
     <url>

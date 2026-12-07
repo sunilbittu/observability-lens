@@ -706,6 +706,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1185,6 +1213,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1352,9 +1408,9 @@ Applies to: <code>dev</code>.</p>
 </tr>
 <tr>
 <td>8000</td>
-<td>api</td>
+<td>edge</td>
 <td><code>127.0.0.1</code> only</td>
-<td><a href="../../using-tracemelt/ui/">Web UI</a> and <a href="../../api/query-api/">query API</a>. Data requires the API token or a session.</td>
+<td>HTTPS <a href="../../using-tracemelt/ui/">web UI</a> and <a href="../../api/query-api/">query API</a>, protected by OIDC</td>
 </tr>
 <tr>
 <td>8123, 9000</td>
@@ -1368,7 +1424,9 @@ Applies to: <code>dev</code>.</p>
 named-token authentication and per-token rate limits before forwarding to the
 collector. See <a href="../../operations/ingest-security/">ingest security</a>. Keep
 <code>TRACEMELT_BIND</code> on loopback unless the edge and its certificate are intended
-for external clients.</p>
+for external clients. The API also has no direct host port: NGINX checks OIDC
+authentication before forwarding a verified identity. See
+<a href="../../operations/oidc/">OIDC</a>.</p>
 <h2 id="environment-variables">Environment variables</h2>
 <p>All values live in <code>.env</code>, written by <code>scripts/init-env.sh</code>. The file is
 ignored by git.</p>
@@ -1464,7 +1522,67 @@ ignored by git.</p>
 <tr>
 <td><code>TRACEMELT_API_TOKEN</code></td>
 <td>generated</td>
-<td>Bearer token for the query API. Different from the ingest token.</td>
+<td>Legacy token retained for non-OIDC tests; rejected by the external OIDC edge.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_CLIENT_SECRET</code></td>
+<td>generated</td>
+<td>Secret shared by oauth2-proxy and the OIDC client registration.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_COOKIE_SECRET</code></td>
+<td>generated</td>
+<td>oauth2-proxy cookie-encryption secret.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_PROXY_SECRET</code></td>
+<td>generated</td>
+<td>Required on the verified-identity header NGINX sends to the private API.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_DEX_USER_EMAIL</code></td>
+<td><code>demo@tracemelt.local</code></td>
+<td>Local development login email.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_DEX_USER_PASSWORD</code></td>
+<td>generated</td>
+<td>Local development login password; stored by Dex only as a bcrypt hash.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_ISSUER_URL</code></td>
+<td>local <code>/dex</code> URL</td>
+<td>OIDC issuer. External providers are unverified.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_SKIP_DISCOVERY</code></td>
+<td><code>true</code></td>
+<td>Set <code>false</code> to use provider discovery.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_CLIENT_ID</code></td>
+<td><code>tracemelt</code></td>
+<td>OIDC client identifier.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_REDIRECT_URL</code></td>
+<td>local <code>/oauth2/callback</code> URL</td>
+<td>Public oauth2-proxy callback registered with the provider.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_LOGIN_URL</code>, <code>TRACEMELT_OIDC_REDEEM_URL</code>, <code>TRACEMELT_OIDC_JWKS_URL</code>, <code>TRACEMELT_OIDC_PROFILE_URL</code></td>
+<td>local Dex endpoints</td>
+<td>Explicit provider endpoints. Set all four empty when using discovery.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_EMAIL_DOMAINS</code></td>
+<td><code>*</code></td>
+<td>Allowed email domains; restrict this in a real deployment.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_OIDC_WHITELIST_DOMAINS</code></td>
+<td>local host and port</td>
+<td>Domains allowed in post-login redirects.</td>
 </tr>
 <tr>
 <td><code>TRACEMELT_CLICKHOUSE_DB</code></td>
@@ -1484,12 +1602,12 @@ ignored by git.</p>
 <tr>
 <td><code>TRACEMELT_OTLP_GRPC_PORT</code></td>
 <td><code>4317</code></td>
-<td>Host port for OTLP gRPC.</td>
+<td>Host port for OTLP gRPC over TLS.</td>
 </tr>
 <tr>
 <td><code>TRACEMELT_OTLP_HTTP_PORT</code></td>
 <td><code>4318</code></td>
-<td>Host port for OTLP HTTP.</td>
+<td>Host port for OTLP HTTP over TLS.</td>
 </tr>
 <tr>
 <td><code>TRACEMELT_COLLECTOR_HEALTH_PORT</code></td>
@@ -1499,12 +1617,7 @@ ignored by git.</p>
 <tr>
 <td><code>TRACEMELT_API_PORT</code></td>
 <td><code>8000</code></td>
-<td>Host port for the web UI and query API.</td>
-</tr>
-<tr>
-<td><code>TRACEMELT_COOKIE_SECURE</code></td>
-<td><code>0</code></td>
-<td>Set to <code>1</code> to mark the UI session cookie <code>Secure</code>. Required when the UI is served over HTTPS. Not written by <code>init-env.sh</code>.</td>
+<td>Host port for the HTTPS web UI and query API.</td>
 </tr>
 </tbody>
 </table>
@@ -1578,6 +1691,9 @@ duplicates after recovery.</p>
 <li><strong>Backups are manual</strong>, see <a href="../../operations/backup-and-restore/#limitations">back up and restore</a>.</li>
 <li><strong>Development TLS only.</strong> The local CA is self-signed; automatic certificate
   rotation and mutual TLS are not implemented.</li>
+<li><strong>One OIDC viewer level.</strong> No RBAC, teams or service accounts. Only local Dex
+  is verified; external providers need their own validation. See
+  <a href="../../operations/oidc/#limitations">OIDC limitations</a>.</li>
 </ul>
 <h2 id="related">Related</h2>
 <ul>

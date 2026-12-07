@@ -865,6 +865,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/oidc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC for the UI and API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1218,6 +1246,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0005-oidc-proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0005: OIDC at the UI edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1384,7 +1440,7 @@
 <h1 id="quickstart">Quickstart</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Verified on 2026-12-07 with Docker 29.5.3, Compose v5.1.4, collector
+<p>Verified on 2026-12-08 with Docker 29.5.3, Compose v5.1.4, collector
 contrib 0.166.0 and ClickHouse 26.8.48.11 on macOS (arm64). This covers
 OTLP ingest into ClickHouse, the query API, the web UI and alerting.
 The SDKs have their own page. Applies to: <code>dev</code>.</p>
@@ -1399,13 +1455,12 @@ OTLP data reaches ClickHouse.</p>
 </code></pre></div>
 <p>Expected output:</p>
 <div class="highlight"><pre><span></span><code>wrote .env
-wrote TLS certificates and per-service ingest credentials
+wrote TLS certificates, per-service ingest credentials and OIDC secrets
 </code></pre></div>
 <p>The script generates ClickHouse credentials, an internal collector token,
-named tokens for each sender and a local development CA. It refuses to
-overwrite an existing <code>.env</code>. On an older installation, run
-<code>scripts/init-edge.sh</code> to add the TLS material and named tokens without
-changing existing secrets.</p>
+named tokens for each sender, a local development CA and OIDC secrets. It
+refuses to overwrite an existing <code>.env</code>. On an older installation, run
+<code>scripts/init-edge.sh</code> to add these without changing existing secrets.</p>
 <h2 id="2-start-the-stack">2. Start the stack</h2>
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>demo<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--build
 docker<span class="w"> </span>compose<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Service}}\t{{.State}}'</span>
@@ -1416,15 +1471,17 @@ api running
 clickhouse  running
 collector   running
 demo    running
+dex running
 edge    running
 health-monitor  running
 ingest-auth running
+oauth2-proxy    running
 webhook-sink    running
 </code></pre></div>
 <p>The <code>demo</code> profile adds a sample workload (three services that send traces,
 logs, events and gauges) and a receiver for alert webhooks. Leave the flag
-out to run without them. Only the <code>edge</code> service publishes OTLP, and TLS is
-required on both OTLP ports.</p>
+out to run without them. Only <code>edge</code> publishes OTLP or the UI/API, and HTTPS
+is required.</p>
 <h2 id="3-run-the-smoke-test">3. Run the smoke test</h2>
 <div class="highlight"><pre><span></span><code>scripts/smoke.sh
 </code></pre></div>
@@ -1435,22 +1492,24 @@ PASS  logs without token rejected (401)
 ...
 PASS  internal shared token rejected at edge (401)
 PASS  per-service rate limit returns 429 (1)
+PASS  OIDC login creates a proxy session (0)
+...
+PASS  ui without auth redirects to OIDC (302)
+PASS  session cookie is HttpOnly and Secure (0)
 ...
 PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 </code></pre></div>
-<p>There are 68 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
+<p>There are 73 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
 container health or alert evaluation, so the test takes up to two minutes.
 Any <code>FAIL</code> line names the check and what it got.</p>
 <p>The test sends one span, two log records (one of them an event) and gauges
-over OTLP HTTPS, reads them back from ClickHouse and through the query API,
-and checks named-token authentication and rate limiting. It verifies that
-the API's database user is read-only and limited, that secrets are masked,
-that the health monitor is running and that the stack reports its own
-metrics. It also checks that alert rules fire, including a 90% disk-usage
-calculation, a webhook is delivered and a webhook to the cloud metadata
-address is blocked.</p>
+over OTLP HTTPS, reads them back through an authenticated OIDC session, and
+checks named-token authentication and rate limiting. It verifies the real
+Dex login, secure cookies, API input guardrails, read-only database users,
+redaction, health monitoring and self-metrics. It also checks alert firing,
+percentage math, webhook delivery and metadata-address blocking.</p>
 <h2 id="4-send-your-own-telemetry">4. Send your own telemetry</h2>
 <p>Use the <a href="../../instrumentation/sdks/">Node.js or Python SDK</a>, or point any
 OpenTelemetry SDK at the TLS edge. Select a named token and trust the local
@@ -1462,15 +1521,23 @@ CA:</p>
 <span class="nb">export</span><span class="w"> </span><span class="nv">REQUESTS_CA_BUNDLE</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.secrets/tls/ca.crt"</span><span class="w">   </span><span class="c1"># Python</span>
 </code></pre></div>
 <h2 id="5-look-at-it">5. Look at it</h2>
-<p>Open <code>http://127.0.0.1:8000/</code>, paste the value of <code>TRACEMELT_API_TOKEN</code> from
-<code>.env</code> and sign in. With the demo workload running, <strong>Overview</strong> lists
-<code>storefront</code>, <code>inventory</code> and <code>payments</code>. See <a href="../../using-tracemelt/ui/">Use the web UI</a>.</p>
-<p>The same data is available from the query API:</p>
-<div class="highlight"><pre><span></span><code><span class="nv">TOKEN</span><span class="o">=</span><span class="k">$(</span>grep<span class="w"> </span>TRACEMELT_API_TOKEN<span class="w"> </span>.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="k">)</span>
-curl<span class="w"> </span>-s<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8000/api/services"</span>
+<p>Trust <code>.secrets/tls/ca.crt</code> in your browser or operating system, then open
+<code>https://127.0.0.1:8000/</code>. Sign in with <code>TRACEMELT_DEX_USER_EMAIL</code> and
+<code>TRACEMELT_DEX_USER_PASSWORD</code> from <code>.env</code> and approve the login. With the demo
+workload running, <strong>Overview</strong> lists <code>storefront</code>, <code>inventory</code> and <code>payments</code>.
+See <a href="../../using-tracemelt/ui/">Use the web UI</a> and
+<a href="../../operations/oidc/">OIDC</a>.</p>
+<p>The same data is available from the query API after an OIDC login:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">TRACEMELT_OIDC_BASE_URL</span><span class="o">=</span>https://127.0.0.1:8000
+<span class="nv">JAR</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span>
+python3<span class="w"> </span>scripts/oidc-login.py<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span>
+curl<span class="w"> </span>--cacert<span class="w"> </span>.secrets/tls/ca.crt<span class="w"> </span>-b<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"</span><span class="nv">$TRACEMELT_OIDC_BASE_URL</span><span class="s2">/api/services"</span>
+rm<span class="w"> </span>-f<span class="w"> </span><span class="s2">"</span><span class="nv">$JAR</span><span class="s2">"</span>
 </code></pre></div>
 <p>Expected output, with your own service names:</p>
-<div class="highlight"><pre><span></span><code>[{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
+<div class="highlight"><pre><span></span><code>OIDC login succeeded
+[{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
 </code></pre></div>
 <h2 id="6-see-an-alert">6. See an alert</h2>
 <p>The demo payments service fails for 3 minutes out of every 12. When it does,
@@ -1515,15 +1582,20 @@ the shipped rules fire and the receiver prints what it was sent:</p>
 <td><code>schema-init</code> exits with an error</td>
 <td>ClickHouse was not reachable when the tables were being created. Check <code>docker compose logs schema-init clickhouse</code>, then run <code>docker compose up -d</code> again.</td>
 </tr>
+<tr>
+<td>OIDC login fails or loops</td>
+<td>Check <code>docker compose logs dex oauth2-proxy edge</code>. Confirm the issuer, redirect URL and local CA, and use the generated <code>TRACEMELT_DEX_*</code> credentials.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="stop-and-clean-up">Stop and clean up</h2>
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w">        </span><span class="c1"># keeps data</span>
-docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w"> </span>-v<span class="w">     </span><span class="c1"># deletes telemetry, the collector queue and monitor cooldown state</span>
+docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w"> </span>-v<span class="w">     </span><span class="c1"># deletes telemetry, queues, monitor state and local Dex state</span>
 </code></pre></div>
 <h2 id="related">Related</h2>
 <ul>
 <li><a href="../../operations/ingest-security/">Ingest TLS, credentials and rate limits</a></li>
+<li><a href="../../operations/oidc/">OIDC for the UI and API</a></li>
 <li><a href="../../instrumentation/sdks/">Node.js and Python SDKs</a></li>
 <li><a href="../../using-tracemelt/ui/">Use the web UI</a></li>
 <li><a href="../../alerting/rules/">Alert rules and limitations</a></li>
