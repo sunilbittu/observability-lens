@@ -1,7 +1,7 @@
 # Node.js and Python SDK reference
 
 !!! warning "Status: prototype, unpublished"
-    Verified on 2026-11-28 with Node.js 24.16 and Python 3.12: 28 Node tests,
+    Verified on 2026-12-07 with Node.js 24.16 and Python 3.12: 28 Node tests,
     31 Python tests, and a run of each against the local stack. Neither
     package is on npm or PyPI. Applies to: `dev`.
 

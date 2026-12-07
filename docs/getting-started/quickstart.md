@@ -1,7 +1,7 @@
 # Quickstart
 
 !!! warning "Status: prototype"
-    Verified on 2026-11-27 with Docker 29.5.3, Compose v5.1.4, collector
+    Verified on 2026-12-07 with Docker 29.5.3, Compose v5.1.4, collector
     contrib 0.166.0 and ClickHouse 26.8.48.11 on macOS (arm64). This covers
     OTLP ingest into ClickHouse, the query API, the web UI and alerting.
     The SDKs have their own page. Applies to: `dev`.
