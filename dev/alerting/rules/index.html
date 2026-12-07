@@ -1268,7 +1268,7 @@
 <h1 id="alert-rules-reference">Alert rules reference</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Verified on 2026-11-27 by <code>scripts/smoke.sh</code> and the unit tests in
+<p>Verified on 2026-12-07 by <code>scripts/smoke.sh</code> and the unit tests in
 <code>api/tests/test_alerts.py</code>. Read the limitations on this page before
 relying on an alert. Applies to: <code>dev</code>.</p>
 </div>
@@ -1278,12 +1278,15 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <h2 id="limitations">Limitations</h2>
 <p>These are the ways this prototype can mislead you.</p>
 <ul>
-<li><strong>Three signals only.</strong> <code>log_count</code>, <code>error_spans</code> and <code>metric_avg</code>. There
-  is no max, min, rate, ratio or percentile.</li>
+<li><strong>Four signals only.</strong> <code>log_count</code>, <code>error_spans</code>, <code>metric_avg</code> and
+  <code>metric_percentage</code>. There is no max, min, rate, general ratio or percentile.</li>
 <li><strong><code>metric_avg</code> is an average of gauge data points.</strong> It cannot see one hot
   instance behind a healthy average. Without <code>service</code> it averages across
   every service. It does not work on counters or histograms. It is not a
   percentile and must not be read as one.</li>
+<li><strong><code>metric_percentage</code> averages each gauge independently before dividing.</strong>
+  It is not a per-series ratio. Missing input data or a zero denominator
+  returns <code>no_data</code>.</li>
 <li><strong>No per-series alerting.</strong> One rule produces one value. You cannot alert
   per pod, node or GPU.</li>
 <li><strong>No resolution.</strong> A rule fires and then stays silent for its cooldown.
@@ -1328,7 +1331,7 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <tr>
 <td><code>signal</code></td>
 <td>yes</td>
-<td><code>log_count</code>, <code>error_spans</code> or <code>metric_avg</code>.</td>
+<td><code>log_count</code>, <code>error_spans</code>, <code>metric_avg</code> or <code>metric_percentage</code>.</td>
 </tr>
 <tr>
 <td><code>comparator</code></td>
@@ -1338,7 +1341,7 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <tr>
 <td><code>threshold</code></td>
 <td>yes</td>
-<td>Number the measured value is compared with.</td>
+<td>Number the measured value is compared with. Percentage rules use 0 to 100.</td>
 </tr>
 <tr>
 <td><code>window_seconds</code></td>
@@ -1367,8 +1370,13 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 </tr>
 <tr>
 <td><code>metric</code></td>
-<td><code>metric_avg</code> only, required</td>
-<td>Gauge metric name.</td>
+<td><code>metric_avg</code> and <code>metric_percentage</code> only, required</td>
+<td>Gauge metric name; the numerator for a percentage.</td>
+</tr>
+<tr>
+<td><code>denominator_metric</code></td>
+<td><code>metric_percentage</code> only, required</td>
+<td>Gauge metric name for the denominator.</td>
 </tr>
 <tr>
 <td><code>webhook_url</code></td>
@@ -1398,6 +1406,10 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <td><code>metric_avg</code></td>
 <td>Average of all data points of the gauge in the window.</td>
 </tr>
+<tr>
+<td><code>metric_percentage</code></td>
+<td><code>100 × avg(metric) / avg(denominator_metric)</code>. Missing data or a denominator that is not positive returns <code>no_data</code>.</td>
+</tr>
 </tbody>
 </table>
 <p>An invalid rules file stops the service at startup with the reason in
@@ -1407,8 +1419,8 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="w"> </span><span class="m">3</span><span class="w"> </span>alerts
 </code></pre></div>
 <p>Expected output, with your own rule names:</p>
-<div class="highlight"><pre><span></span><code>INFO tracemelt.alerts loaded 5 rules from /etc/tracemelt/rules.toml, evaluating every 30s
-INFO tracemelt.alerts evaluated 5 rules in 0.04s: payments-failed-spans=ok, ...
+<div class="highlight"><pre><span></span><code>INFO tracemelt.alerts loaded 9 rules from /etc/tracemelt/rules.toml, evaluating every 30s
+INFO tracemelt.alerts evaluated 9 rules in 0.04s: payments-failed-spans=ok, ...
 </code></pre></div>
 <p>Each rule reports <code>ok</code>, <code>fired</code>, <code>cooling_down</code>, <code>no_data</code> or <code>error</code>.</p>
 <h2 id="tuning">Tuning</h2>
@@ -1418,7 +1430,7 @@ INFO tracemelt.alerts evaluated 5 rules in 0.04s: payments-failed-spans=ok, ...
   point.</li>
 <li>Set <code>cooldown_seconds</code> to how often you are willing to be told about the
   same problem. With <code>0</code>, a breaching rule fires on every pass.</li>
-<li>Give every <code>metric_avg</code> rule a <code>service</code>.</li>
+<li>Give every <code>metric_avg</code> and <code>metric_percentage</code> rule a <code>service</code>.</li>
 <li>Prefer <code>error_spans</code> or <code>log_count</code> for failures. They count events and are
   not diluted by healthy traffic.</li>
 </ul>

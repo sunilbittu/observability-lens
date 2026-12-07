@@ -1234,7 +1234,7 @@
 <h1 id="configuration-reference">Configuration reference</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Describes the single-node Docker Compose stack as verified on 2026-11-27.
+<p>Describes the single-node Docker Compose stack as verified on 2026-12-07.
 Applies to: <code>dev</code>.</p>
 </div>
 <h2 id="ports">Ports</h2>
@@ -1442,7 +1442,8 @@ ClickHouse 26 seconds after it came back, with no duplicates.</p>
 <li><strong>Up to 5 seconds of data sits in memory.</strong> The batch processor holds data
   before it reaches the on-disk queue. A collector crash loses that window.</li>
 <li><strong>Outages longer than 10 minutes drop data.</strong> Retries are bounded on
-  purpose. Nothing alerts on queue size yet.</li>
+  purpose. The <code>collector-export-queue-backlog</code> rule warns when batches are
+  waiting, but a full ClickHouse outage cannot raise an alert.</li>
 <li><strong>Alerting is basic.</strong> See <a href="../../alerting/rules/#limitations">alert limitations</a>.</li>
 <li><strong>One shared ingest token.</strong> No per-service credentials.</li>
 <li><strong>Redaction is a safety net</strong>, see <a href="../../operations/self-observability/#what-is-masked-by-default">what is masked</a>.</li>

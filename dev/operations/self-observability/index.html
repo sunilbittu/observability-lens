@@ -1214,7 +1214,7 @@
 <h1 id="self-observability-and-data-handling">Self-observability and data handling</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Verified on 2026-11-27 by <code>scripts/smoke.sh</code>. Applies to: <code>dev</code>.</p>
+<p>Verified on 2026-12-07 by <code>scripts/smoke.sh</code>. Applies to: <code>dev</code>.</p>
 </div>
 <h2 id="what-tracemelt-reports-about-itself">What tracemelt reports about itself</h2>
 <p>The collector scrapes two internal endpoints every 30 seconds and stores the
@@ -1282,14 +1282,15 @@ cannot be charted yet.</p>
   queue rule catches slow or partly failing storage and tells you afterwards
   that a backlog happened. To be told that ClickHouse is down, watch the
   health endpoints from outside the stack.</li>
-<li><strong>The disk rule is an absolute number of bytes</strong>, 10 GiB by default,
-  because there is no ratio signal. Set it to about 20% of your disk.</li>
+<li><strong>The disk rule averages used and total bytes independently over five
+  minutes</strong>, then fires above 80% used. It is not a per-mount or per-series
+  ratio, and missing data or a zero total produces <code>no_data</code>.</li>
 <li><strong>Counters cannot be alerted on or charted</strong>, so refused and failed items
   are stored but not acted on.</li>
 <li><strong>The alert engine and the query API report nothing about themselves</strong>
   beyond their logs.</li>
-<li>The disk rule firing was checked with a threshold raised above the free
-  space, not by filling a disk.</li>
+<li>Percentage math and firing are checked with synthetic 90/100 gauges in
+  <code>scripts/smoke.sh</code>; a physically full disk has not been simulated.</li>
 </ul>
 <h2 id="what-is-masked-by-default">What is masked by default</h2>
 <p>The collector masks sensitive values before anything is stored. This applies

@@ -1215,7 +1215,10 @@ to this repository. Applies to: <code>dev</code>.</p>
   bodies before storage.</li>
 <li>Self-observability: the collector's own metrics and a short list of
   ClickHouse metrics are collected, with shipped alert rules for the export
-  queue, free disk space and part count.</li>
+  queue, disk usage above 80% and part count.</li>
+<li><code>metric_percentage</code> alert signal: averages two gauges independently and
+  returns their percentage, with missing data and zero denominators handled
+  as <code>no_data</code>.</li>
 <li><code>scripts/backup.sh</code> and <code>scripts/restore-test.sh</code>, run in CI.</li>
 <li>Node.js and Python SDKs in <code>sdk/</code>, unpublished: thin wrappers over the
   upstream OpenTelemetry SDKs with <code>count</code>, <code>gauge</code>, <code>timing</code> and <code>event</code>
