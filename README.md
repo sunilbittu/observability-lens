@@ -19,8 +19,10 @@ docker compose --profile demo up -d --build
 scripts/smoke.sh
 ```
 
-Then open http://127.0.0.1:8000/ and sign in with `TRACEMELT_API_TOKEN` from
-`.env`. Leave out `--profile demo` to run without the sample workload.
+Then open https://127.0.0.1:8000/ and sign in with
+`TRACEMELT_DEX_USER_EMAIL` and `TRACEMELT_DEX_USER_PASSWORD` from `.env`.
+Trust `.secrets/tls/ca.crt` for the local HTTPS certificate. Leave out
+`--profile demo` to run without the sample workload.
 
 The last command must end with `smoke: all checks passed`. See the
 [quickstart](docs/getting-started/quickstart.md) for expected output and

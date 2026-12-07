@@ -62,8 +62,19 @@ print(added)
   [ "$added" = 1 ] && changed=1
 fi
 
+if ! grep -q '^TRACEMELT_OIDC_CLIENT_SECRET=' .env; then
+  cat >> .env <<ENV
+TRACEMELT_OIDC_CLIENT_SECRET=$(openssl rand -hex 32)
+TRACEMELT_OIDC_COOKIE_SECRET=$(openssl rand -hex 16)
+TRACEMELT_OIDC_PROXY_SECRET=$(openssl rand -hex 32)
+TRACEMELT_DEX_USER_EMAIL=demo@tracemelt.local
+TRACEMELT_DEX_USER_PASSWORD=$(openssl rand -hex 16)
+ENV
+  changed=1
+fi
+
 if [ "$changed" = 1 ]; then
-  echo "wrote TLS certificates and per-service ingest credentials"
+  echo "wrote TLS certificates, per-service ingest credentials and OIDC secrets"
 else
-  echo "TLS certificates and per-service ingest credentials already exist"
+  echo "TLS certificates, ingest credentials and OIDC secrets already exist"
 fi

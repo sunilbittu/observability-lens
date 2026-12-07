@@ -67,14 +67,20 @@ def _same(a: str, b: str) -> bool:
 
 
 def require_token(authorization: Annotated[str | None, Header()] = None,
-                  tracemelt_session: Annotated[str | None, Cookie()] = None) -> None:
-    """Accepts the API token as a bearer header, or the session cookie set by POST /api/session."""
-    if authorization and authorization.startswith("Bearer ") and \
+                  tracemelt_session: Annotated[str | None, Cookie()] = None,
+                  x_tracemelt_proxy_auth: Annotated[str | None, Header()] = None,
+                  x_forwarded_email: Annotated[str | None, Header()] = None) -> None:
+    """In OIDC mode, trust identity only from the authenticated proxy on the private network."""
+    if os.environ.get("TRACEMELT_OIDC_PROXY") == "1":
+        if x_forwarded_email and len(x_forwarded_email) <= 320 and x_tracemelt_proxy_auth and \
+                _same(x_tracemelt_proxy_auth, os.environ["TRACEMELT_OIDC_PROXY_SECRET"]):
+            return
+    elif authorization and authorization.startswith("Bearer ") and \
             _same(authorization[len("Bearer "):], os.environ["TRACEMELT_API_TOKEN"]):
         return
-    if tracemelt_session and _same(tracemelt_session, _session_value()):
+    elif tracemelt_session and _same(tracemelt_session, _session_value()):
         return
-    raise HTTPException(status_code=401, detail="missing or invalid token",
+    raise HTTPException(status_code=401, detail="missing or invalid authentication",
                         headers={"WWW-Authenticate": "Bearer"})
 
 
@@ -118,6 +124,11 @@ app = FastAPI(title="tracemelt query API", version="0.0.0", docs_url=None, redoc
 api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
 
+@app.get("/api/auth-mode")
+def auth_mode() -> dict[str, bool]:
+    return {"oidc": os.environ.get("TRACEMELT_OIDC_PROXY") == "1"}
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     """Unauthenticated. Reports only whether storage answers."""
@@ -136,7 +147,9 @@ class SignIn(BaseModel):
 
 @app.post("/api/session", status_code=204)
 def sign_in(body: SignIn, response: Response) -> None:
-    """Exchange the API token for an HttpOnly session cookie. Used by the browser UI."""
+    """Exchange the API token for an HttpOnly session cookie in non-OIDC mode."""
+    if os.environ.get("TRACEMELT_OIDC_PROXY") == "1":
+        raise HTTPException(status_code=410, detail="token sign-in is disabled; use OIDC")
     if not _same(body.token, os.environ["TRACEMELT_API_TOKEN"]):
         raise HTTPException(status_code=401, detail="invalid token")
     response.set_cookie(SESSION_COOKIE, _session_value(), max_age=SESSION_SECONDS, path="/",
@@ -146,6 +159,8 @@ def sign_in(body: SignIn, response: Response) -> None:
 
 @app.delete("/api/session", status_code=204)
 def sign_out(response: Response) -> None:
+    if os.environ.get("TRACEMELT_OIDC_PROXY") == "1":
+        raise HTTPException(status_code=410, detail="token sign-out is disabled; use OIDC")
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 

@@ -178,3 +178,34 @@ def test_alerts_is_empty_before_the_engine_has_created_its_table(http, monkeypat
     monkeypatch.setattr(main, "get_client", lambda: client)
     response = http.get("/api/alerts", headers=AUTH)
     assert response.status_code == 200 and response.json() == []
+
+
+def test_auth_mode_is_public(http, monkeypatch):
+    monkeypatch.delenv("TRACEMELT_OIDC_PROXY", raising=False)
+    assert http.get("/api/auth-mode").json() == {"oidc": False}
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
+    assert http.get("/api/auth-mode").json() == {"oidc": True}
+
+
+def test_oidc_mode_requires_verified_proxy_headers(http, fake, monkeypatch):
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY_SECRET", "proxy-secret")
+    assert http.get("/api/traces").status_code == 401
+    assert http.get("/api/traces", headers={"X-Forwarded-Email": "dev@example.com"}).status_code == 401
+    assert http.get("/api/traces", headers={
+        "X-Tracemelt-Proxy-Auth": "wrong", "X-Forwarded-Email": "dev@example.com"}).status_code == 401
+    assert http.get("/api/traces", headers={
+        "X-Tracemelt-Proxy-Auth": "proxy-secret", "X-Forwarded-Email": "dev@example.com"}).status_code == 200
+
+
+def test_oidc_mode_does_not_accept_old_api_token(http, fake, monkeypatch):
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY_SECRET", "proxy-secret")
+    assert http.get("/api/traces", headers=AUTH).status_code == 401
+    assert fake.calls == []
+
+
+def test_oidc_mode_disables_token_session_endpoints(http, monkeypatch):
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
+    assert http.post("/api/session", json={"token": "test-token"}).status_code == 410
+    assert http.delete("/api/session").status_code == 410

@@ -1,8 +1,8 @@
 # Use the web UI
 
 !!! warning "Status: prototype"
-    Checked by hand in Chrome on 2026-11-27 against the demo workload. There
-    are no automated browser tests yet. Applies to: `dev`.
+    The login flow and views are covered by `scripts/smoke.sh` as of
+    2026-12-08. There are no automated browser-rendering tests. Applies to: `dev`.
 
 The UI is static HTML, CSS and JavaScript served by the query API. It makes no
 third-party requests.
@@ -15,12 +15,14 @@ third-party requests.
     docker compose --profile demo up -d --build
     ```
 
-2. Open `http://127.0.0.1:8000/`.
-3. Paste the value of `TRACEMELT_API_TOKEN` from `.env` and choose **Sign in**.
+2. Trust `.secrets/tls/ca.crt` and open `https://127.0.0.1:8000/`.
+3. Sign in with `TRACEMELT_DEX_USER_EMAIL` and
+   `TRACEMELT_DEX_USER_PASSWORD` from `.env`, then approve the login.
 
-The token is exchanged for an `HttpOnly`, `SameSite=Strict` session cookie
-that lasts 12 hours. The token is not kept in browser storage. A wrong token
-shows "That token was not accepted."
+oauth2-proxy issues an `HttpOnly`, `Secure`, host-prefixed session cookie.
+The OIDC tokens and password are not kept in browser storage. Sign out returns
+to the proxy's login flow. See [OIDC](../operations/oidc.md) for external
+provider settings and API examples.
 
 ## Views
 
@@ -50,11 +52,9 @@ minutes out of every 12, so failed `POST /checkout` traces appear regularly.
 
 ## Limitations
 
-- One shared token signs everyone in. There are no users or roles.
-- The session cannot be revoked on its own. Changing `TRACEMELT_API_TOKEN`
-  and restarting the API ends every session.
-- Over plain HTTP the cookie is not marked `Secure`. Set
-  `TRACEMELT_COOKIE_SECURE=1` when serving the UI over HTTPS.
+- Every authenticated user is a viewer. There are no roles, teams or audit log.
+- Only local Dex is verified. External provider compatibility has not been
+  tested, and there is no back-channel logout or group synchronization.
 - Alerts are read-only: rules are edited in a file, see [Alert rules](../alerting/rules.md).
 - No Dashboards or Infrastructure views. Sum metrics and histograms
   are listed but cannot be charted.

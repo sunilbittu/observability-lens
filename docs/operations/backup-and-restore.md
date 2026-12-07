@@ -90,6 +90,8 @@ statement the test uses, pointed at the real database.
   restore is delivered afterwards, or lost if the queue volume is lost too.
 - **The health monitor's SQLite state is not backed up.** Losing the
   `health-monitor-data` volume resets outage-notification cooldown history.
+- **Local Dex state is not backed up.** Losing `dex-data` resets the development
+  provider's signing keys and login state and requires a new OIDC login.
 - **Data newer than the backup is lost** on restore. Telemetry also expires
   after `TRACEMELT_RETENTION`, so an old backup restores into tables that
   will soon delete those rows.

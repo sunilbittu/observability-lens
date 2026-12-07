@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - OTLP ingest requires TLS and a named per-service bearer token. The internal
   shared collector token and invalid requests get HTTP 401 at the edge.
 - Per-token OTLP rate limits return HTTP 429 above the configured allowance.
+- OIDC for the UI and API: oauth2-proxy with local Dex, HTTPS-only access,
+  verified identity headers, secure proxy cookies and no direct API port.
+  Legacy API-token login is rejected externally.
 - On-disk collector export queue with bounded retries.
 - One-shot `schema-init` job creates the exporter's tables, so the collector
   can start and queue data while ClickHouse is down.

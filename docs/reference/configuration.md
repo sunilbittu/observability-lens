@@ -11,14 +11,16 @@
 | 4317 | edge | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP gRPC over TLS, named bearer token and rate limit required |
 | 4318 | edge | `TRACEMELT_BIND`, default `127.0.0.1` | OTLP HTTP over TLS, named bearer token and rate limit required |
 | 13133 | collector | `127.0.0.1` only | Health check, no authentication |
-| 8000 | api | `127.0.0.1` only | [Web UI](../using-tracemelt/ui.md) and [query API](../api/query-api.md). Data requires the API token or a session. |
+| 8000 | edge | `127.0.0.1` only | HTTPS [web UI](../using-tracemelt/ui.md) and [query API](../api/query-api.md), protected by OIDC |
 | 8123, 9000 | ClickHouse | not published | Reachable only on the Compose network |
 
 The collector has no published OTLP ports. NGINX terminates TLS and applies
 named-token authentication and per-token rate limits before forwarding to the
 collector. See [ingest security](../operations/ingest-security.md). Keep
 `TRACEMELT_BIND` on loopback unless the edge and its certificate are intended
-for external clients.
+for external clients. The API also has no direct host port: NGINX checks OIDC
+authentication before forwarding a verified identity. See
+[OIDC](../operations/oidc.md).
 
 ## Environment variables
 
@@ -43,15 +45,26 @@ ignored by git.
 | `TRACEMELT_WEBHOOK_ALLOWED_HOSTS` | `webhook-sink` | Hosts alert webhooks may be sent to. See [webhooks](../alerting/rules.md#where-webhooks-may-go). Not written by `init-env.sh`. |
 | `TRACEMELT_WEBHOOK_PRIVATE_HOSTS` | `webhook-sink` | Allowed hosts that may resolve to private addresses. Not written by `init-env.sh`. |
 | `TRACEMELT_BACKUP_PASSWORD` | generated | Password for backup archives. Letters and digits only. See [back up and restore](../operations/backup-and-restore.md). |
-| `TRACEMELT_API_TOKEN` | generated | Bearer token for the query API. Different from the ingest token. |
+| `TRACEMELT_API_TOKEN` | generated | Legacy token retained for non-OIDC tests; rejected by the external OIDC edge. |
+| `TRACEMELT_OIDC_CLIENT_SECRET` | generated | Secret shared by oauth2-proxy and the OIDC client registration. |
+| `TRACEMELT_OIDC_COOKIE_SECRET` | generated | oauth2-proxy cookie-encryption secret. |
+| `TRACEMELT_OIDC_PROXY_SECRET` | generated | Required on the verified-identity header NGINX sends to the private API. |
+| `TRACEMELT_DEX_USER_EMAIL` | `demo@tracemelt.local` | Local development login email. |
+| `TRACEMELT_DEX_USER_PASSWORD` | generated | Local development login password; stored by Dex only as a bcrypt hash. |
+| `TRACEMELT_OIDC_ISSUER_URL` | local `/dex` URL | OIDC issuer. External providers are unverified. |
+| `TRACEMELT_OIDC_SKIP_DISCOVERY` | `true` | Set `false` to use provider discovery. |
+| `TRACEMELT_OIDC_CLIENT_ID` | `tracemelt` | OIDC client identifier. |
+| `TRACEMELT_OIDC_REDIRECT_URL` | local `/oauth2/callback` URL | Public oauth2-proxy callback registered with the provider. |
+| `TRACEMELT_OIDC_LOGIN_URL`, `TRACEMELT_OIDC_REDEEM_URL`, `TRACEMELT_OIDC_JWKS_URL`, `TRACEMELT_OIDC_PROFILE_URL` | local Dex endpoints | Explicit provider endpoints. Set all four empty when using discovery. |
+| `TRACEMELT_OIDC_EMAIL_DOMAINS` | `*` | Allowed email domains; restrict this in a real deployment. |
+| `TRACEMELT_OIDC_WHITELIST_DOMAINS` | local host and port | Domains allowed in post-login redirects. |
 | `TRACEMELT_CLICKHOUSE_DB` | `otel` | Database that holds the `otel_*` tables. |
 | `TRACEMELT_RETENTION` | `72h` | TTL for all signals. Applied when tables are created; changing it later does not alter existing tables. |
 | `TRACEMELT_BIND` | `127.0.0.1` | Host address for the OTLP ports. |
-| `TRACEMELT_OTLP_GRPC_PORT` | `4317` | Host port for OTLP gRPC. |
-| `TRACEMELT_OTLP_HTTP_PORT` | `4318` | Host port for OTLP HTTP. |
+| `TRACEMELT_OTLP_GRPC_PORT` | `4317` | Host port for OTLP gRPC over TLS. |
+| `TRACEMELT_OTLP_HTTP_PORT` | `4318` | Host port for OTLP HTTP over TLS. |
 | `TRACEMELT_COLLECTOR_HEALTH_PORT` | `13133` | Host port for the collector health check. |
-| `TRACEMELT_API_PORT` | `8000` | Host port for the web UI and query API. |
-| `TRACEMELT_COOKIE_SECURE` | `0` | Set to `1` to mark the UI session cookie `Secure`. Required when the UI is served over HTTPS. Not written by `init-env.sh`. |
+| `TRACEMELT_API_PORT` | `8000` | Host port for the HTTPS web UI and query API. |
 
 The ClickHouse user and password are set only when the data volume is first
 created. Editing them in `.env` afterwards does not change the database.
@@ -114,6 +127,9 @@ duplicates after recovery.
 - **Backups are manual**, see [back up and restore](../operations/backup-and-restore.md#limitations).
 - **Development TLS only.** The local CA is self-signed; automatic certificate
   rotation and mutual TLS are not implemented.
+- **One OIDC viewer level.** No RBAC, teams or service accounts. Only local Dex
+  is verified; external providers need their own validation. See
+  [OIDC limitations](../operations/oidc.md#limitations).
 
 ## Related
 

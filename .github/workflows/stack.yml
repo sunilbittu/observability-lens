@@ -10,6 +10,7 @@ on:
       - "scripts/init-env.sh"
       - "scripts/init-edge.sh"
       - "scripts/service-token.sh"
+      - "scripts/oidc-login.py"
       - "scripts/smoke.sh"
       - "scripts/outage-test.sh"
       - "scripts/backup.sh"
@@ -24,6 +25,7 @@ on:
       - "scripts/init-env.sh"
       - "scripts/init-edge.sh"
       - "scripts/service-token.sh"
+      - "scripts/oidc-login.py"
       - "scripts/smoke.sh"
       - "scripts/outage-test.sh"
 
