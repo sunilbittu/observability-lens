@@ -2,50 +2,54 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/alerting/rules/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/api/query-api/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/getting-started/quickstart/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/instrumentation/sdks/</loc>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/backup-and-restore/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/self-observability/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/changelog/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/roadmap/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0001-schema-init-job/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0002-alert-rules-file/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/reference/configuration/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/using-tracemelt/ui/</loc>
-         <lastmod>2026-11-27</lastmod>
+         <lastmod>2026-12-07</lastmod>
     </url>
 </urlset>
