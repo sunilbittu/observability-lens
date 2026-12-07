@@ -30,11 +30,9 @@ Three alert rules ship for these in `deploy/alerts/rules.toml`:
 
 ### Limitations
 
-- **A full ClickHouse outage cannot raise an alert.** The alert engine reads
-  from ClickHouse, and the collector's own metrics are stored there too. The
-  queue rule catches slow or partly failing storage and tells you afterwards
-  that a backlog happened. To be told that ClickHouse is down, watch the
-  health endpoints from outside the stack.
+- **The rule engine cannot report a full ClickHouse outage.** The separate
+  health monitor below covers that case. The queue rule catches slow or partly
+  failing storage and tells you afterwards that a backlog happened.
 - **The disk rule averages used and total bytes independently over five
   minutes**, then fires above 80% used. It is not a per-mount or per-series
   ratio, and missing data or a zero total produces `no_data`.
@@ -44,6 +42,47 @@ Three alert rules ship for these in `deploy/alerts/rules.toml`:
   beyond their logs.
 - Percentage math and firing are checked with synthetic 90/100 gauges in
   `scripts/smoke.sh`; a physically full disk has not been simulated.
+
+## ClickHouse outage monitor
+
+The independent `health-monitor` service runs `SELECT 1` every 10 seconds.
+After three consecutive failures it sends a `clickhouse-outage` webhook through
+the same allowlist and SSRF controls as alert-rule webhooks. It does not depend
+on ClickHouse for notification state.
+
+The `health-monitor-data` volume contains a SQLite database with the failure
+count and notification timestamps. A delivered notification is suppressed for
+one hour by default, including across monitor restarts. Failed or blocked
+deliveries are retried after 60 seconds. Recovery resets the failure count and
+is logged, but no resolution webhook is sent.
+
+With the demo receiver running, inspect delivery with:
+
+```bash
+docker compose logs webhook-sink
+```
+
+Expected output during an outage:
+
+```text
+alert 1: clickhouse-outage: SELECT 1 failed 3 consecutive checks; last error: URLError
+```
+
+### Limitations
+
+- Outage webhooks are not written to `alert_events` and do not appear in the
+  Alerts UI.
+- The monitor runs on the same host. It cannot detect a total host, Docker
+  daemon or network failure.
+- Run exactly one instance. SQLite provides single-node state, not distributed
+  coordination or a general notification outbox.
+- The monitor's container health check means its loop is alive, not that
+  ClickHouse is up. The SQLite volume is not included in ClickHouse backups;
+  deleting it resets cooldown history.
+
+See [ADR 0003](../project/adr/0003-clickhouse-outage-monitor.md) for the design
+and [configuration](../reference/configuration.md#environment-variables) for
+threshold and webhook settings.
 
 ## What is masked by default
 

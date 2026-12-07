@@ -35,6 +35,15 @@ wait_count() { # name query
   done
   check "$1" 1 "$got"
 }
+wait_healthy() { # name service
+  local n=0 got=starting
+  while [ $n -lt 30 ]; do
+    got=$(docker compose ps --format '{{.Health}}' "$2")
+    [ "$got" = "healthy" ] && break
+    sleep 1; n=$((n+1))
+  done
+  check "$1" healthy "$got"
+}
 
 res='{"attributes":[{"key":"service.name","value":{"stringValue":"'"$run"'"}}]}'
 traces='{"resourceSpans":[{"resource":'"$res"',"scopeSpans":[{"spans":[{"traceId":"'"$trace_id"'","spanId":"'"$span_id"'","name":"smoke","kind":2,"startTimeUnixNano":"'"$now"'","endTimeUnixNano":"'"$now"'"}]}]}]}'
@@ -45,6 +54,7 @@ logs='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[
 metrics='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics":[{"name":"smoke.gauge","gauge":{"dataPoints":[{"timeUnixNano":"'"$now"'","asDouble":1}]}}]}]}]}'
 
 check "collector health"            200 "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$health")"
+wait_healthy "health monitor healthy" health-monitor
 check "logs without token rejected"   401 "$(post /v1/logs '' "$logs")"
 check "logs with wrong token rejected" 401 "$(post /v1/logs wrong-token "$logs")"
 check "traces without token rejected" 401 "$(post /v1/traces '' "$traces")"

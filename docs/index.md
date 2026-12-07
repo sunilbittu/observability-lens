@@ -16,7 +16,7 @@ self-hostable and licensed under Apache-2.0.
 | OTLP ingest (OpenTelemetry Collector to ClickHouse), token authenticated | prototype, verified 2026-11-27 |
 | Query API (read-only, token guarded, gauges only for metrics) | prototype, verified 2026-11-27 |
 | Web UI (overview, traces with waterfall, logs, gauge metrics, events) | prototype, checked by hand 2026-11-27 |
-| Alert engine (three threshold signals, webhook with an allowlist; see [limitations](alerting/rules.md#limitations)) | prototype, verified 2026-11-27 |
+| Alert engine (four threshold signals, webhook with an allowlist) and independent ClickHouse outage monitor; see [limitations](alerting/rules.md#limitations) | prototype, verified 2026-12-07 |
 | Node.js and Python SDKs (not on npm or PyPI; see [limitations](instrumentation/sdks.md#limitations)) | prototype, verified 2026-11-28 |
 | Infrastructure metrics receivers | planned |
 

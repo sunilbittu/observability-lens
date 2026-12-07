@@ -88,6 +88,8 @@ statement the test uses, pointed at the real database.
   losing the machine.
 - **The collector queue is not backed up.** Data waiting in it during a
   restore is delivered afterwards, or lost if the queue volume is lost too.
+- **The health monitor's SQLite state is not backed up.** Losing the
+  `health-monitor-data` volume resets outage-notification cooldown history.
 - **Data newer than the backup is lost** on restore. Telemetry also expires
   after `TRACEMELT_RETENTION`, so an old backup restores into tables that
   will soon delete those rows.

@@ -32,6 +32,17 @@ wait_health() {
   local n=0
   until [ "$(curl -s -o /dev/null -w '%{http_code}' -m 2 "$health")" = 200 ] || [ $n -ge 30 ]; do sleep 1; n=$((n + 1)); done
 }
+outage_alerts() {
+  docker compose logs --no-color webhook-sink 2>/dev/null | python3 -c \
+    'import sys; print(sum("clickhouse-outage:" in line for line in sys.stdin))'
+}
+
+monitor_demo=0
+alerts_before=0
+if [ "$(docker compose ps --status running --format '{{.Service}}' webhook-sink 2>/dev/null)" = "webhook-sink" ]; then
+  monitor_demo=1
+  alerts_before=$(outage_alerts)
+fi
 
 start=$(date +%s)
 docker compose stop clickhouse >/dev/null 2>&1
@@ -47,6 +58,15 @@ check "20 more records accepted after the restart" 20 "$(send 21 40)"
 
 while [ $(( $(date +%s) - start )) -lt "$outage" ]; do sleep 5; done
 check "collector still running at end of outage" running "$(docker compose ps --format '{{.State}}' collector)"
+check "health monitor running with clickhouse down" running "$(docker compose ps --format '{{.State}}' health-monitor)"
+if [ "$monitor_demo" = 1 ] && [ "$outage" -ge 30 ]; then
+  check "outage webhook delivered while clickhouse is down" "$((alerts_before + 1))" "$(outage_alerts)"
+  docker compose restart health-monitor >/dev/null 2>&1
+  sleep 10
+  check "monitor restart does not duplicate the outage webhook" "$((alerts_before + 1))" "$(outage_alerts)"
+else
+  echo "SKIP  outage webhook checks: need the demo receiver and an outage of at least 30s"
+fi
 
 docker compose start clickhouse >/dev/null 2>&1
 echo "clickhouse started after $(( $(date +%s) - start ))s"

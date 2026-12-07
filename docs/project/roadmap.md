@@ -44,11 +44,10 @@ second outage and a collector restart), ClickHouse with no published ports,
 query guardrails on a read-only ClickHouse user, a token guard on the API,
 a webhook allowlist with SSRF protection,
 collector and ClickHouse self-metrics with alert rules, including an 80% disk
-usage rule, default redaction, backup with a tested restore into a scratch
-database.
+usage rule, an independent ClickHouse outage monitor with persistent cooldowns,
+default redaction, backup with a tested restore into a scratch database.
 
-Not done: TLS, rate limits, per-service ingest credentials, OIDC for the UI,
-an alert for a full ClickHouse outage.
+Not done: TLS, rate limits, per-service ingest credentials, OIDC for the UI.
 
 The Node.js and Python SDKs exist with fail-open, overload and shutdown
 tests. They are not published.
