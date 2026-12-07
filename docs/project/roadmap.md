@@ -43,11 +43,12 @@ authenticated OTLP ingest, a persistent collector queue (tested with a 300
 second outage and a collector restart), ClickHouse with no published ports,
 query guardrails on a read-only ClickHouse user, a token guard on the API,
 a webhook allowlist with SSRF protection,
-collector and ClickHouse self-metrics with alert rules, default redaction,
-backup with a tested restore into a scratch database.
+collector and ClickHouse self-metrics with alert rules, including an 80% disk
+usage rule, default redaction, backup with a tested restore into a scratch
+database.
 
 Not done: TLS, rate limits, per-service ingest credentials, OIDC for the UI,
-an alert for a full ClickHouse outage, a disk alert as a percentage.
+an alert for a full ClickHouse outage.
 
 The Node.js and Python SDKs exist with fail-open, overload and shutdown
 tests. They are not published.

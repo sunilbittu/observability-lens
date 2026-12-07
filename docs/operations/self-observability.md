@@ -1,7 +1,7 @@
 # Self-observability and data handling
 
 !!! warning "Status: prototype"
-    Verified on 2026-11-27 by `scripts/smoke.sh`. Applies to: `dev`.
+    Verified on 2026-12-07 by `scripts/smoke.sh`. Applies to: `dev`.
 
 ## What tracemelt reports about itself
 
@@ -35,14 +35,15 @@ Three alert rules ship for these in `deploy/alerts/rules.toml`:
   queue rule catches slow or partly failing storage and tells you afterwards
   that a backlog happened. To be told that ClickHouse is down, watch the
   health endpoints from outside the stack.
-- **The disk rule is an absolute number of bytes**, 10 GiB by default,
-  because there is no ratio signal. Set it to about 20% of your disk.
+- **The disk rule averages used and total bytes independently over five
+  minutes**, then fires above 80% used. It is not a per-mount or per-series
+  ratio, and missing data or a zero total produces `no_data`.
 - **Counters cannot be alerted on or charted**, so refused and failed items
   are stored but not acted on.
 - **The alert engine and the query API report nothing about themselves**
   beyond their logs.
-- The disk rule firing was checked with a threshold raised above the free
-  space, not by filling a disk.
+- Percentage math and firing are checked with synthetic 90/100 gauges in
+  `scripts/smoke.sh`; a physically full disk has not been simulated.
 
 ## What is masked by default
 

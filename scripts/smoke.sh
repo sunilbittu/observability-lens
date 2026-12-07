@@ -137,6 +137,13 @@ check "collector counts what it accepted" 1 "$(ch "SELECT toUInt8(count() > 0) F
 # Two shipped rules watch for this marker: one sends to the demo receiver, one to the
 # cloud metadata address, which must be refused.
 alert_start=$(date +%s)
+disk_metrics='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics":[
+ {"name":"smoke.disk.used","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":90}]}},
+ {"name":"smoke.disk.total","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":100}]}}
+]}]}]}'
+check "disk percentage inputs accepted" 200 "$(post /v1/metrics "$TRACEMELT_INGEST_TOKEN" "$disk_metrics")"
+wait_count "disk used gauge stored"  "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.disk.used'"
+wait_count "disk total gauge stored" "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.disk.total'"
 marker='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","severityText":"INFO","body":{"stringValue":"tracemelt-smoke-alert"}}]}]}]}'
 check "alert marker accepted" 200 "$(post /v1/logs "$TRACEMELT_INGEST_TOKEN" "$marker")"
 alert_rows() { # rule kind outcome -> 1 once such a row exists since this run began
@@ -157,6 +164,8 @@ alert_user() {
 }
 
 wait_alert "alert rule fired"                         smoke-delivered fired ""
+wait_alert "disk percentage alert fired"               smoke-disk-percentage fired ""
+check "disk percentage calculated from used and total" 1 "$(ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='smoke-disk-percentage' AND Kind='fired' AND Value BETWEEN 89.9 AND 90.1 AND Threshold=80 AND Timestamp >= toDateTime($alert_start)")"
 wait_alert "webhook to metadata address blocked"      smoke-blocked delivery blocked
 check "blocked webhook says why" 1 "$(ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='smoke-blocked' AND Outcome='blocked' AND Detail LIKE '%allowlist%' AND Timestamp >= toDateTime($alert_start)")"
 if [ "$(docker compose ps --status running --format '{{.Service}}' webhook-sink 2>/dev/null)" = "webhook-sink" ]; then

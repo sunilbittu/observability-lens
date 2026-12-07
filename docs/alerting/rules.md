@@ -1,7 +1,7 @@
 # Alert rules reference
 
 !!! warning "Status: prototype"
-    Verified on 2026-11-27 by `scripts/smoke.sh` and the unit tests in
+    Verified on 2026-12-07 by `scripts/smoke.sh` and the unit tests in
     `api/tests/test_alerts.py`. Read the limitations on this page before
     relying on an alert. Applies to: `dev`.
 
@@ -13,12 +13,15 @@ rules in `deploy/alerts/rules.toml` and records what fired in the
 
 These are the ways this prototype can mislead you.
 
-- **Three signals only.** `log_count`, `error_spans` and `metric_avg`. There
-  is no max, min, rate, ratio or percentile.
+- **Four signals only.** `log_count`, `error_spans`, `metric_avg` and
+  `metric_percentage`. There is no max, min, rate, general ratio or percentile.
 - **`metric_avg` is an average of gauge data points.** It cannot see one hot
   instance behind a healthy average. Without `service` it averages across
   every service. It does not work on counters or histograms. It is not a
   percentile and must not be read as one.
+- **`metric_percentage` averages each gauge independently before dividing.**
+  It is not a per-series ratio. Missing input data or a zero denominator
+  returns `no_data`.
 - **No per-series alerting.** One rule produces one value. You cannot alert
   per pod, node or GPU.
 - **No resolution.** A rule fires and then stays silent for its cooldown.
@@ -52,15 +55,16 @@ webhook_url = "http://webhook-sink:8080/alerts"
 | Field | Required | Meaning |
 |---|---|---|
 | `name` | yes | Unique. 1 to 64 characters of `a-z`, `0-9`, dot, dash, underscore. |
-| `signal` | yes | `log_count`, `error_spans` or `metric_avg`. |
+| `signal` | yes | `log_count`, `error_spans`, `metric_avg` or `metric_percentage`. |
 | `comparator` | yes | `>`, `>=`, `<` or `<=`. |
-| `threshold` | yes | Number the measured value is compared with. |
+| `threshold` | yes | Number the measured value is compared with. Percentage rules use 0 to 100. |
 | `window_seconds` | yes | How far back to measure, 10 to 86400. |
 | `cooldown_seconds` | yes | Minimum time between two firings, 0 to 604800. |
 | `service` | no | Limit the rule to one `service.name`. |
 | `search` | `log_count` only | Case-insensitive text the log body must contain. |
 | `severity` | `log_count` only | Severity text the record must have, for example `ERROR`. |
-| `metric` | `metric_avg` only, required | Gauge metric name. |
+| `metric` | `metric_avg` and `metric_percentage` only, required | Gauge metric name; the numerator for a percentage. |
+| `denominator_metric` | `metric_percentage` only, required | Gauge metric name for the denominator. |
 | `webhook_url` | no | Where to POST when the rule fires. |
 
 What each signal measures:
@@ -70,6 +74,7 @@ What each signal measures:
 | `log_count` | Number of log records in the window that match `service`, `search` and `severity`. |
 | `error_spans` | Number of spans in the window with an error status. |
 | `metric_avg` | Average of all data points of the gauge in the window. |
+| `metric_percentage` | `100 × avg(metric) / avg(denominator_metric)`. Missing data or a denominator that is not positive returns `no_data`. |
 
 An invalid rules file stops the service at startup with the reason in
 `docker compose logs alerts`.
@@ -84,8 +89,8 @@ docker compose logs --tail 3 alerts
 Expected output, with your own rule names:
 
 ```text
-INFO tracemelt.alerts loaded 5 rules from /etc/tracemelt/rules.toml, evaluating every 30s
-INFO tracemelt.alerts evaluated 5 rules in 0.04s: payments-failed-spans=ok, ...
+INFO tracemelt.alerts loaded 9 rules from /etc/tracemelt/rules.toml, evaluating every 30s
+INFO tracemelt.alerts evaluated 9 rules in 0.04s: payments-failed-spans=ok, ...
 ```
 
 Each rule reports `ok`, `fired`, `cooling_down`, `no_data` or `error`.
@@ -97,7 +102,7 @@ Each rule reports `ok`, `fired`, `cooling_down`, `no_data` or `error`.
   point.
 - Set `cooldown_seconds` to how often you are willing to be told about the
   same problem. With `0`, a breaching rule fires on every pass.
-- Give every `metric_avg` rule a `service`.
+- Give every `metric_avg` and `metric_percentage` rule a `service`.
 - Prefer `error_spans` or `log_count` for failures. They count events and are
   not diluted by healthy traffic.
 

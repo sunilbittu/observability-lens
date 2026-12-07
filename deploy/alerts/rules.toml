@@ -56,15 +56,16 @@ window_seconds = 120
 cooldown_seconds = 600
 webhook_url = "http://webhook-sink:8080/alerts"
 
-# Less than 10 GiB free where ClickHouse keeps its data. This is an absolute number of
-# bytes because there is no ratio signal yet: set it to about 20% of your disk.
+# More than 80% of the data path is used. The signal averages used and total bytes
+# independently over the window, then divides them; it does not alert per mount point.
 [[rule]]
 name = "clickhouse-disk-low"
-signal = "metric_avg"
-metric = "ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes"
+signal = "metric_percentage"
+metric = "ClickHouseAsyncMetrics_FilesystemMainPathUsedBytes"
+denominator_metric = "ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes"
 service = "tracemelt-clickhouse"
-comparator = "<"
-threshold = 10737418240
+comparator = ">"
+threshold = 80
 window_seconds = 300
 cooldown_seconds = 3600
 webhook_url = "http://webhook-sink:8080/alerts"
@@ -88,6 +89,18 @@ signal = "log_count"
 search = "tracemelt-smoke-alert"
 comparator = ">"
 threshold = 0
+window_seconds = 60
+cooldown_seconds = 0
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# Used by scripts/smoke.sh to prove percentage math and firing with real gauge rows.
+[[rule]]
+name = "smoke-disk-percentage"
+signal = "metric_percentage"
+metric = "smoke.disk.used"
+denominator_metric = "smoke.disk.total"
+comparator = ">"
+threshold = 80
 window_seconds = 60
 cooldown_seconds = 0
 webhook_url = "http://webhook-sink:8080/alerts"

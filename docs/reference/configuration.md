@@ -1,7 +1,7 @@
 # Configuration reference
 
 !!! warning "Status: prototype"
-    Describes the single-node Docker Compose stack as verified on 2026-11-27.
+    Describes the single-node Docker Compose stack as verified on 2026-12-07.
     Applies to: `dev`.
 
 ## Ports
@@ -89,7 +89,8 @@ ClickHouse 26 seconds after it came back, with no duplicates.
 - **Up to 5 seconds of data sits in memory.** The batch processor holds data
   before it reaches the on-disk queue. A collector crash loses that window.
 - **Outages longer than 10 minutes drop data.** Retries are bounded on
-  purpose. Nothing alerts on queue size yet.
+  purpose. The `collector-export-queue-backlog` rule warns when batches are
+  waiting, but a full ClickHouse outage cannot raise an alert.
 - **Alerting is basic.** See [alert limitations](../alerting/rules.md#limitations).
 - **One shared ingest token.** No per-service credentials.
 - **Redaction is a safety net**, see [what is masked](../operations/self-observability.md#what-is-masked-by-default).

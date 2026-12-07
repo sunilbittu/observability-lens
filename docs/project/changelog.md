@@ -38,7 +38,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bodies before storage.
 - Self-observability: the collector's own metrics and a short list of
   ClickHouse metrics are collected, with shipped alert rules for the export
-  queue, free disk space and part count.
+  queue, disk usage above 80% and part count.
+- `metric_percentage` alert signal: averages two gauges independently and
+  returns their percentage, with missing data and zero denominators handled
+  as `no_data`.
 - `scripts/backup.sh` and `scripts/restore-test.sh`, run in CI.
 - Node.js and Python SDKs in `sdk/`, unpublished: thin wrappers over the
   upstream OpenTelemetry SDKs with `count`, `gauge`, `timing` and `event`

@@ -111,6 +111,12 @@ def test_parses_a_valid_rule():
     assert (rule.name, rule.signal, rule.threshold, rule.window_seconds) == ("payments-failed-spans", "error_spans", 5, 60)
 
 
+def test_parses_a_metric_percentage_rule():
+    text = GOOD.replace('signal = "error_spans"', 'signal = "metric_percentage"\nmetric = "disk.used"\ndenominator_metric = "disk.total"')
+    (rule,) = alerts.parse_rules(text)
+    assert (rule.signal, rule.metric, rule.denominator_metric) == ("metric_percentage", "disk.used", "disk.total")
+
+
 def test_empty_file_means_no_rules():
     assert alerts.parse_rules("") == []
 
@@ -123,9 +129,11 @@ def test_empty_file_means_no_rules():
     ("cooldown_seconds = 300|cooldown_seconds = -1", "cooldown_seconds"),
     ('name = "payments-failed-spans"|name = "Bad Name"', "name must be"),
     ('service = "payments"|service = "payments"\nmetric = "x"', "metric is only used by metric_avg"),
+    ('service = "payments"|service = "payments"\ndenominator_metric = "x"', "denominator_metric is only used by metric_percentage"),
     ('service = "payments"|service = "payments"\nsearch = "x"', "only used by log_count"),
     ('service = "payments"|service = "payments"\ngroup_by = "x"', "unknown field group_by"),
     ('signal = "error_spans"|signal = "metric_avg"', "needs a metric name"),
+    ('signal = "error_spans"|signal = "metric_percentage"\nmetric = "used"', "needs a denominator metric name"),
 ])
 def test_invalid_rules_are_rejected_with_a_reason(change, message):
     old, new = change.split("|")
@@ -255,3 +263,30 @@ def test_queries_bind_rule_values_instead_of_interpolating():
     alerts.Store(client).measure(rule(signal="log_count", search=hostile, service=hostile))
     sql, parameters = client.calls[0]
     assert hostile not in sql and parameters["search"] == hostile
+
+
+def test_percentage_with_no_data_does_not_fire_even_for_less_than():
+    store = FakeStore(0, samples=0)
+    r = rule(signal="metric_percentage", metric="disk.used", denominator_metric="disk.total", comparator="<", threshold=80)
+    assert alerts.evaluate(r, store, no_delivery) == "no_data"
+    assert store.rows == []
+
+
+def test_percentage_description_includes_percent_signs():
+    r = rule(signal="metric_percentage", metric="disk.used", denominator_metric="disk.total", comparator=">", threshold=80)
+    assert alerts.describe(r, 90) == "r: percentage of disk.used in disk.total is 90%, which is > 80% over 60s"
+
+
+def test_percentage_query_binds_both_metric_names():
+    class Client:
+        def query(self, sql, parameters=None):
+            self.call = (sql, parameters)
+            return type("R", (), {"result_rows": [(90.0, 2)]})()
+
+    client = Client()
+    r = rule(signal="metric_percentage", metric="disk.used", denominator_metric="disk.total")
+    assert alerts.Store(client).measure(r) == (90.0, 2)
+    sql, parameters = client.call
+    assert "disk.used" not in sql and "disk.total" not in sql
+    assert parameters["metric"] == "disk.used"
+    assert parameters["denominator_metric"] == "disk.total"
