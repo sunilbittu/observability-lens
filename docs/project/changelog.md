@@ -77,6 +77,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Development certificates now include CA and server key-usage extensions
+  required by Python 3.14's stricter TLS verification.
 - The ingest edge resolves the collector at request time, so a collector
   restart does not leave NGINX sending to a stale container IP address.
 - Broken link to a missing roadmap page, which made `mkdocs build --strict`
