@@ -837,6 +837,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/ingest-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ingest TLS, credentials and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1162,6 +1190,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0004-ingest-edge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0004: ingest edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1343,9 +1399,13 @@ OTLP data reaches ClickHouse.</p>
 </code></pre></div>
 <p>Expected output:</p>
 <div class="highlight"><pre><span></span><code>wrote .env
+wrote TLS certificates and per-service ingest credentials
 </code></pre></div>
-<p>The script generates an ingest token and a ClickHouse password. It refuses to
-overwrite an existing <code>.env</code>.</p>
+<p>The script generates ClickHouse credentials, an internal collector token,
+named tokens for each sender and a local development CA. It refuses to
+overwrite an existing <code>.env</code>. On an older installation, run
+<code>scripts/init-edge.sh</code> to add the TLS material and named tokens without
+changing existing secrets.</p>
 <h2 id="2-start-the-stack">2. Start the stack</h2>
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>demo<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--build
 docker<span class="w"> </span>compose<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Service}}\t{{.State}}'</span>
@@ -1356,12 +1416,15 @@ api running
 clickhouse  running
 collector   running
 demo    running
+edge    running
 health-monitor  running
+ingest-auth running
 webhook-sink    running
 </code></pre></div>
 <p>The <code>demo</code> profile adds a sample workload (three services that send traces,
 logs, events and gauges) and a receiver for alert webhooks. Leave the flag
-out to run without them.</p>
+out to run without them. Only the <code>edge</code> service publishes OTLP, and TLS is
+required on both OTLP ports.</p>
 <h2 id="3-run-the-smoke-test">3. Run the smoke test</h2>
 <div class="highlight"><pre><span></span><code>scripts/smoke.sh
 </code></pre></div>
@@ -1370,25 +1433,33 @@ out to run without them.</p>
 PASS  health monitor healthy (healthy)
 PASS  logs without token rejected (401)
 ...
+PASS  internal shared token rejected at edge (401)
+PASS  per-service rate limit returns 429 (1)
+...
 PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 </code></pre></div>
-<p>There are 66 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
+<p>There are 68 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
 container health or alert evaluation, so the test takes up to two minutes.
 Any <code>FAIL</code> line names the check and what it got.</p>
 <p>The test sends one span, two log records (one of them an event) and gauges
-over OTLP HTTP, reads them back from ClickHouse and through the query API,
-checks that the API's database user is read-only and limited, that secrets
-are masked, that the health monitor is running and that the stack reports
-its own metrics. It also checks that alert rules fire, including a 90%
-disk-usage calculation, a webhook is delivered and a webhook to the cloud
-metadata address is blocked.</p>
+over OTLP HTTPS, reads them back from ClickHouse and through the query API,
+and checks named-token authentication and rate limiting. It verifies that
+the API's database user is read-only and limited, that secrets are masked,
+that the health monitor is running and that the stack reports its own
+metrics. It also checks that alert rules fire, including a 90% disk-usage
+calculation, a webhook is delivered and a webhook to the cloud metadata
+address is blocked.</p>
 <h2 id="4-send-your-own-telemetry">4. Send your own telemetry</h2>
 <p>Use the <a href="../../instrumentation/sdks/">Node.js or Python SDK</a>, or point any
-OpenTelemetry SDK at the collector:</p>
-<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_EXPORTER_OTLP_ENDPOINT</span><span class="o">=</span>http://127.0.0.1:4318
-<span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_EXPORTER_OTLP_HEADERS</span><span class="o">=</span><span class="s2">"Authorization=Bearer </span><span class="k">$(</span>grep<span class="w"> </span>TRACEMELT_INGEST_TOKEN<span class="w"> </span>.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="k">)</span><span class="s2">"</span>
+OpenTelemetry SDK at the TLS edge. Select a named token and trust the local
+CA:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">TRACEMELT_INGEST_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>scripts/service-token.sh<span class="w"> </span>storefront<span class="k">)</span><span class="s2">"</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_EXPORTER_OTLP_ENDPOINT</span><span class="o">=</span>https://127.0.0.1:4318
+<span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_EXPORTER_OTLP_HEADERS</span><span class="o">=</span><span class="s2">"Authorization=Bearer </span><span class="nv">$TRACEMELT_INGEST_TOKEN</span><span class="s2">"</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">NODE_EXTRA_CA_CERTS</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.secrets/tls/ca.crt"</span><span class="w">  </span><span class="c1"># Node.js</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">REQUESTS_CA_BUNDLE</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.secrets/tls/ca.crt"</span><span class="w">   </span><span class="c1"># Python</span>
 </code></pre></div>
 <h2 id="5-look-at-it">5. Look at it</h2>
 <p>Open <code>http://127.0.0.1:8000/</code>, paste the value of <code>TRACEMELT_API_TOKEN</code> from
@@ -1452,6 +1523,7 @@ docker<span class="w"> </span>compose<span class="w"> </span>down<span class="w"
 </code></pre></div>
 <h2 id="related">Related</h2>
 <ul>
+<li><a href="../../operations/ingest-security/">Ingest TLS, credentials and rate limits</a></li>
 <li><a href="../../instrumentation/sdks/">Node.js and Python SDKs</a></li>
 <li><a href="../../using-tracemelt/ui/">Use the web UI</a></li>
 <li><a href="../../alerting/rules/">Alert rules and limitations</a></li>

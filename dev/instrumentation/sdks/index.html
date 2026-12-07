@@ -821,6 +821,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/ingest-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ingest TLS, credentials and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1146,6 +1174,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0004-ingest-edge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0004: ingest edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1323,20 +1379,24 @@ packages require it. Python 3.10 or newer is required.</p>
 <p>The names <code>tracemelt</code> on npm and on PyPI were unclaimed on 2026-11-28.
 Nothing has been published under them.</p>
 <h2 id="run-an-application">Run an application</h2>
-<p>Set three variables and start the application through the SDK.</p>
+<p>Set the endpoint, a named token and the CA, then start the application through
+the SDK. The examples use the <code>storefront</code> credential; use a different token
+for each service in a real deployment.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Node.js</label><label for="__tabbed_2_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="highlight"><pre><span></span><code><span class="nv">TRACEMELT_SERVICE_NAME</span><span class="o">=</span>api<span class="w"> </span><span class="se">\</span>
-<span class="nv">TRACEMELT_ENDPOINT</span><span class="o">=</span>http://127.0.0.1:4318<span class="w"> </span><span class="se">\</span>
-<span class="nv">TRACEMELT_INGEST_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>grep<span class="w"> </span>TRACEMELT_INGEST_TOKEN<span class="w"> </span>.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="nv">TRACEMELT_ENDPOINT</span><span class="o">=</span>https://127.0.0.1:4318<span class="w"> </span><span class="se">\</span>
+<span class="nv">TRACEMELT_INGEST_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>scripts/service-token.sh<span class="w"> </span>storefront<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="nv">NODE_EXTRA_CA_CERTS</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.secrets/tls/ca.crt"</span><span class="w"> </span><span class="se">\</span>
 node<span class="w"> </span>-r<span class="w"> </span>tracemelt/register<span class="w"> </span>app.js
 </code></pre></div>
 </div>
 <div class="tabbed-block">
 <div class="highlight"><pre><span></span><code><span class="nv">TRACEMELT_SERVICE_NAME</span><span class="o">=</span>api<span class="w"> </span><span class="se">\</span>
-<span class="nv">TRACEMELT_ENDPOINT</span><span class="o">=</span>http://127.0.0.1:4318<span class="w"> </span><span class="se">\</span>
-<span class="nv">TRACEMELT_INGEST_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>grep<span class="w"> </span>TRACEMELT_INGEST_TOKEN<span class="w"> </span>.env<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="o">=</span><span class="w"> </span>-f2<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="nv">TRACEMELT_ENDPOINT</span><span class="o">=</span>https://127.0.0.1:4318<span class="w"> </span><span class="se">\</span>
+<span class="nv">TRACEMELT_INGEST_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>scripts/service-token.sh<span class="w"> </span>storefront<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="nv">REQUESTS_CA_BUNDLE</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.secrets/tls/ca.crt"</span><span class="w"> </span><span class="se">\</span>
 tracemelt<span class="w"> </span>app.py
 </code></pre></div>
 <p><code>tracemelt -m package.module</code> runs a module. Arguments after the script
@@ -1344,6 +1404,10 @@ are passed to it, and its exit code is kept.</p>
 </div>
 </div>
 </div>
+<p>The local CA is generated by <code>scripts/init-edge.sh</code>. For a production endpoint
+with a publicly trusted certificate, omit the CA override. See
+<a href="../../operations/ingest-security/">ingest security</a> for credential and rate
+limit behavior.</p>
 <p>The service appears under <strong>Overview</strong> in the UI once it has sent a span,
 normally within 10 seconds of the first request it handles.</p>
 <p>To start telemetry from code instead, call <code>tracemelt.init()</code> before the

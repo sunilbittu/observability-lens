@@ -678,6 +678,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/ingest-security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ingest TLS, credentials and rate limits
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/backup-and-restore/" class="md-nav__link">
         
   
@@ -1129,6 +1157,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0004-ingest-edge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0004: ingest edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1278,15 +1334,15 @@ Applies to: <code>dev</code>.</p>
 <tbody>
 <tr>
 <td>4317</td>
-<td>collector</td>
+<td>edge</td>
 <td><code>TRACEMELT_BIND</code>, default <code>127.0.0.1</code></td>
-<td>OTLP gRPC, bearer token required</td>
+<td>OTLP gRPC over TLS, named bearer token and rate limit required</td>
 </tr>
 <tr>
 <td>4318</td>
-<td>collector</td>
+<td>edge</td>
 <td><code>TRACEMELT_BIND</code>, default <code>127.0.0.1</code></td>
-<td>OTLP HTTP, bearer token required</td>
+<td>OTLP HTTP over TLS, named bearer token and rate limit required</td>
 </tr>
 <tr>
 <td>13133</td>
@@ -1308,8 +1364,11 @@ Applies to: <code>dev</code>.</p>
 </tr>
 </tbody>
 </table>
-<p>The stack has no TLS. Keep <code>TRACEMELT_BIND</code> on loopback unless a TLS
-terminating proxy sits in front of the collector.</p>
+<p>The collector has no published OTLP ports. NGINX terminates TLS and applies
+named-token authentication and per-token rate limits before forwarding to the
+collector. See <a href="../../operations/ingest-security/">ingest security</a>. Keep
+<code>TRACEMELT_BIND</code> on loopback unless the edge and its certificate are intended
+for external clients.</p>
 <h2 id="environment-variables">Environment variables</h2>
 <p>All values live in <code>.env</code>, written by <code>scripts/init-env.sh</code>. The file is
 ignored by git.</p>
@@ -1325,7 +1384,22 @@ ignored by git.</p>
 <tr>
 <td><code>TRACEMELT_INGEST_TOKEN</code></td>
 <td>generated</td>
-<td>Bearer token every OTLP request must carry. One shared token for all senders.</td>
+<td>Internal collector token set by the edge after authentication. Rejected when sent directly to the edge.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_INGEST_SERVICE_TOKENS</code></td>
+<td>generated</td>
+<td>Comma-separated <code>service:token</code> credentials accepted at the edge. See <a href="../../operations/ingest-security/">ingest security</a>.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_INGEST_RATE_PER_MINUTE</code></td>
+<td><code>300</code></td>
+<td>Sustained OTLP requests per minute for each named token. Not written by <code>init-env.sh</code>.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_INGEST_RATE_BURST</code></td>
+<td><code>50</code></td>
+<td>Burst allowance above the sustained per-token rate. Excess requests get HTTP 429. Not written by <code>init-env.sh</code>.</td>
 </tr>
 <tr>
 <td><code>TRACEMELT_CLICKHOUSE_USER</code></td>
@@ -1497,10 +1571,13 @@ duplicates after recovery.</p>
   purpose. The <code>collector-export-queue-backlog</code> rule warns when batches are
   waiting, and the independent health monitor sends outage webhooks.</li>
 <li><strong>Alerting is basic.</strong> See <a href="../../alerting/rules/#limitations">alert limitations</a>.</li>
-<li><strong>One shared ingest token.</strong> No per-service credentials.</li>
+<li><strong>Static ingest credentials.</strong> Named tokens live in the environment; there
+  are no central service accounts or enforcement of <code>service.name</code> resource
+  attributes. See <a href="../../operations/ingest-security/#limitations">ingest security</a>.</li>
 <li><strong>Redaction is a safety net</strong>, see <a href="../../operations/self-observability/#what-is-masked-by-default">what is masked</a>.</li>
 <li><strong>Backups are manual</strong>, see <a href="../../operations/backup-and-restore/#limitations">back up and restore</a>.</li>
-<li><strong>No TLS</strong> and no rate limits.</li>
+<li><strong>Development TLS only.</strong> The local CA is self-signed; automatic certificate
+  rotation and mutual TLS are not implemented.</li>
 </ul>
 <h2 id="related">Related</h2>
 <ul>
