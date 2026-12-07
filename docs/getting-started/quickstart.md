@@ -68,15 +68,15 @@ PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 60 `PASS` lines. Some checks wait for the next metrics scrape or
+There are 65 `PASS` lines. Some checks wait for the next metrics scrape or
 alert evaluation, so the test takes up to two minutes. Any `FAIL` line names the check and what it got.
 
-The test sends one span, two log records (one of them an event) and one gauge
+The test sends one span, two log records (one of them an event) and gauges
 over OTLP HTTP, reads them back from ClickHouse and through the query API,
 checks that the API's database user is read-only and limited, that secrets
 are masked and that the stack reports its own metrics, and checks that
-an alert rule fires, its webhook is delivered and a webhook to the cloud
-metadata address is blocked.
+alert rules fire, including a 90% disk-usage calculation, a webhook is
+delivered and a webhook to the cloud metadata address is blocked.
 
 ## 4. Send your own telemetry
 

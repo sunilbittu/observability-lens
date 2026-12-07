@@ -24,7 +24,7 @@ from . import webhook
 
 log = logging.getLogger("tracemelt.alerts")
 
-SIGNALS = ("log_count", "error_spans", "metric_avg")
+SIGNALS = ("log_count", "error_spans", "metric_avg", "metric_percentage")
 COMPARATORS = {
     ">": lambda value, threshold: value > threshold,
     ">=": lambda value, threshold: value >= threshold,
@@ -50,6 +50,7 @@ class Rule:
     search: str = ""
     severity: str = ""
     metric: str = ""
+    denominator_metric: str = ""
     webhook_url: str = ""
 
 
@@ -83,14 +84,18 @@ def parse_rules(text: str) -> list[Rule]:
             value = getattr(rule, field)
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise RuleError(f"{where}: {field} must be a whole number from {low} to {high}")
-        for field in ("service", "search", "severity", "metric", "webhook_url"):
+        for field in ("service", "search", "severity", "metric", "denominator_metric", "webhook_url"):
             value = getattr(rule, field)
             if not isinstance(value, str) or len(value) > 500:
                 raise RuleError(f"{where}: {field} must be text of at most 500 characters")
-        if rule.signal == "metric_avg" and not rule.metric:
-            raise RuleError(f"{where}: metric_avg needs a metric name")
-        if rule.signal != "metric_avg" and rule.metric:
-            raise RuleError(f"{where}: metric is only used by metric_avg")
+        if rule.signal in ("metric_avg", "metric_percentage") and not rule.metric:
+            raise RuleError(f"{where}: {rule.signal} needs a metric name")
+        if rule.signal not in ("metric_avg", "metric_percentage") and rule.metric:
+            raise RuleError(f"{where}: metric is only used by metric_avg or metric_percentage")
+        if rule.signal == "metric_percentage" and not rule.denominator_metric:
+            raise RuleError(f"{where}: metric_percentage needs a denominator metric name")
+        if rule.signal != "metric_percentage" and rule.denominator_metric:
+            raise RuleError(f"{where}: denominator_metric is only used by metric_percentage")
         if rule.signal != "log_count" and (rule.search or rule.severity):
             raise RuleError(f"{where}: search and severity are only used by log_count")
         rules.append(rule)
@@ -115,6 +120,21 @@ _QUERIES = {
         WHERE TimeUnix >= now() - toIntervalSecond({window:UInt32})
           AND MetricName = {metric:String}
           AND ({service:String} = '' OR ServiceName = {service:String})""",
+    "metric_percentage": """
+        SELECT
+            if(numerator_samples > 0 AND denominator > 0, 100 * numerator / denominator, 0),
+            if(numerator_samples > 0 AND denominator > 0, least(numerator_samples, denominator_samples), 0)
+        FROM (
+            SELECT
+                avgIf(Value, MetricName = {metric:String}) AS numerator,
+                countIf(MetricName = {metric:String}) AS numerator_samples,
+                avgIf(Value, MetricName = {denominator_metric:String}) AS denominator,
+                countIf(MetricName = {denominator_metric:String}) AS denominator_samples
+            FROM otel_metrics_gauge
+            WHERE TimeUnix >= now() - toIntervalSecond({window:UInt32})
+              AND MetricName IN ({metric:String}, {denominator_metric:String})
+              AND ({service:String} = '' OR ServiceName = {service:String})
+        )""",
 }
 
 _CREATE = """
@@ -152,7 +172,8 @@ class Store:
         """Returns (value, samples). samples is 0 when a metric has no data in the window."""
         row = self.client.query(_QUERIES[rule.signal], parameters={
             "window": rule.window_seconds, "service": rule.service, "search": rule.search,
-            "severity": rule.severity, "metric": rule.metric}).result_rows[0]
+            "severity": rule.severity, "metric": rule.metric,
+            "denominator_metric": rule.denominator_metric}).result_rows[0]
         samples = int(row[1])
         return (float(row[0]) if samples else 0.0), samples
 
@@ -170,15 +191,21 @@ class Store:
 
 
 def describe(rule: Rule, value: float) -> str:
-    what = {"log_count": "log records", "error_spans": "failed spans", "metric_avg": f"average of {rule.metric}"}[rule.signal]
+    what = {
+        "log_count": "log records",
+        "error_spans": "failed spans",
+        "metric_avg": f"average of {rule.metric}",
+        "metric_percentage": f"percentage of {rule.metric} in {rule.denominator_metric}",
+    }[rule.signal]
+    unit = "%" if rule.signal == "metric_percentage" else ""
     scope = f" for {rule.service}" if rule.service else ""
-    return f"{rule.name}: {what}{scope} is {value:g}, which is {rule.comparator} {rule.threshold:g} over {rule.window_seconds}s"
+    return f"{rule.name}: {what}{scope} is {value:g}{unit}, which is {rule.comparator} {rule.threshold:g}{unit} over {rule.window_seconds}s"
 
 
 def evaluate(rule: Rule, store, deliver) -> str:
     """Evaluates one rule. Returns what happened: ok, no_data, cooling_down or fired."""
     value, samples = store.measure(rule)
-    if rule.signal == "metric_avg" and samples == 0:
+    if rule.signal in ("metric_avg", "metric_percentage") and samples == 0:
         return "no_data"
     if not COMPARATORS[rule.comparator](value, rule.threshold):
         return "ok"
