@@ -82,14 +82,24 @@ wait_count "event stored as tagged log" "SELECT count() FROM otel_logs WHERE Ser
 wait_count "gauge stored"               "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.gauge'"
 check "rejected requests stored nothing" 2 "$(ch "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body IN ('smoke log', 'order.placed')")"
 
-# --- query API -------------------------------------------------------------
-api="http://127.0.0.1:${TRACEMELT_API_PORT:-8000}/api"
+# --- query API and browser OIDC --------------------------------------------
+ui="https://127.0.0.1:${TRACEMELT_API_PORT:-8000}"
+api="$ui/api"
+oidc_jar=$(mktemp)
+trap 'rm -f "$oidc_jar"' EXIT
+if TRACEMELT_OIDC_BASE_URL="$ui" python3 scripts/oidc-login.py "$oidc_jar" >/dev/null; then
+  result=0
+else
+  result=$?
+fi
+check "OIDC login creates a proxy session" 0 "$result"
 get_code() { # path token -> http status
-  local auth=()
-  [ -n "$2" ] && auth=(-H "Authorization: Bearer $2")
-  curl -s -o /dev/null -w '%{http_code}' -m 15 ${auth[@]+"${auth[@]}"} "$api$1"
+  local auth=(-H 'Accept: application/json')
+  [ -n "$2" ] && auth+=(-H "Authorization: Bearer $2")
+  curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt ${auth[@]+"${auth[@]}"} "$api$1"
 }
-get() { curl -s -m 15 -H "Authorization: Bearer $TRACEMELT_API_TOKEN" "$api$1"; }
+session_code() { curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" "$api$1"; }
+get() { curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" "$api$1"; }
 count() { python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
 reader() { # runs SQL as the API's read-only user, prints the ClickHouse error code or "ok"
   docker compose exec -T clickhouse sh -c \
@@ -100,8 +110,9 @@ check "api health"                        200 "$(get_code /health '')"
 check "api without token rejected"        401 "$(get_code /traces '')"
 check "api with wrong token rejected"     401 "$(get_code /traces wrong-token)"
 check "api with ingest token rejected"    401 "$(get_code /traces "$smoke_token")"
-check "api rejects malformed trace id"    422 "$(get_code "/traces/not-a-trace-id" "$TRACEMELT_API_TOKEN")"
-check "api unknown trace is 404"          404 "$(get_code "/traces/00000000000000000000000000000000" "$TRACEMELT_API_TOKEN")"
+check "api with old API token rejected"   401 "$(get_code /traces "$TRACEMELT_API_TOKEN")"
+check "api rejects malformed trace id"    422 "$(session_code "/traces/not-a-trace-id")"
+check "api unknown trace is 404"          404 "$(session_code "/traces/00000000000000000000000000000000")"
 check "api lists the trace"               1 "$(get "/traces?service=$run" | count)"
 check "api returns the trace's span"      1 "$(get "/traces/$trace_id" | count)"
 check "api finds the log by trace id"     1 "$(get "/logs?trace_id=$trace_id" | count)"
@@ -110,15 +121,13 @@ check "api lists the event"               1 "$(get "/events?service=$run&name=or
 check "api lists the service"             1 "$(get "/services" | python3 -c 'import json,sys; print(sum(1 for r in json.load(sys.stdin) if r["service"]==sys.argv[1]))' "$run")"
 check "api charts the gauge"              1 "$(get "/metrics/gauge?name=smoke.gauge&service=$run" | count)"
 
-ui="http://127.0.0.1:${TRACEMELT_API_PORT:-8000}"
-jar=$(mktemp)
-check "ui shell is served"                200 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$ui/")"
-check "ui sends a content security policy" 1 "$(curl -s -D - -o /dev/null -m 10 "$ui/" | grep -ci "^content-security-policy: default-src 'self'")"
-check "sign in with wrong token rejected" 401 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$api/session" -H 'Content-Type: application/json' --data '{"token":"wrong"}')"
-check "sign in sets a session"            204 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -c "$jar" -X POST "$api/session" -H 'Content-Type: application/json' --data '{"token":"'"$TRACEMELT_API_TOKEN"'"}')"
-check "session cookie is HttpOnly"        1 "$(grep -c '#HttpOnly_' "$jar")"
-check "session cookie reads the api"      200 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -b "$jar" "$api/traces")"
-rm -f "$jar"
+check "ui without auth redirects to OIDC" 302 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt "$ui/")"
+check "ui shell is served"                200 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" "$ui/")"
+check "ui sends a content security policy" 1 "$(curl -s -D - -o /dev/null -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" "$ui/" | grep -ci "^content-security-policy: default-src 'self'")"
+check "sign in with wrong token rejected" 401 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -X POST "$api/session" -H 'Content-Type: application/json' --data '{"token":"wrong"}')"
+check "old token sign-in is disabled"     410 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -X POST "$api/session" -H 'Content-Type: application/json' --data '{"token":"'"$TRACEMELT_API_TOKEN"'"}')"
+check "session cookie is HttpOnly and Secure" 0 "$result"
+check "session cookie reads the api"      200 "$(session_code /traces)"
 
 check "reader can select"                 ok          "$(reader "SELECT count() FROM otel_logs")"
 check "reader cannot insert"              "Code: 497" "$(reader "INSERT INTO otel_logs (Body) SELECT 'x'")"
@@ -201,5 +210,8 @@ check "alert user can read telemetry"       ok          "$(alert_user "SELECT co
 check "alert user cannot write telemetry"   "Code: 497" "$(alert_user "INSERT INTO otel_logs (Body) SELECT 'x'")"
 check "alert user cannot drop telemetry"    "Code: 497" "$(alert_user "DROP TABLE otel_logs")"
 check "alert user cannot drop its own table" "Code: 497" "$(alert_user "DROP TABLE alert_events")"
+
+check "OIDC sign out redirects"            302 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -c "$oidc_jar" "$ui/oauth2/sign_out")"
+check "signed out session is rejected"     401 "$(session_code /traces)"
 
 [ $fail = 0 ] && echo "smoke: all checks passed" || { echo "smoke: FAILED"; exit 1; }

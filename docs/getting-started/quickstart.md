@@ -1,7 +1,7 @@
 # Quickstart
 
 !!! warning "Status: prototype"
-    Verified on 2026-12-07 with Docker 29.5.3, Compose v5.1.4, collector
+    Verified on 2026-12-08 with Docker 29.5.3, Compose v5.1.4, collector
     contrib 0.166.0 and ClickHouse 26.8.48.11 on macOS (arm64). This covers
     OTLP ingest into ClickHouse, the query API, the web UI and alerting.
     The SDKs have their own page. Applies to: `dev`.
@@ -24,14 +24,13 @@ Expected output:
 
 ```text
 wrote .env
-wrote TLS certificates and per-service ingest credentials
+wrote TLS certificates, per-service ingest credentials and OIDC secrets
 ```
 
 The script generates ClickHouse credentials, an internal collector token,
-named tokens for each sender and a local development CA. It refuses to
-overwrite an existing `.env`. On an older installation, run
-`scripts/init-edge.sh` to add the TLS material and named tokens without
-changing existing secrets.
+named tokens for each sender, a local development CA and OIDC secrets. It
+refuses to overwrite an existing `.env`. On an older installation, run
+`scripts/init-edge.sh` to add these without changing existing secrets.
 
 ## 2. Start the stack
 
@@ -48,16 +47,18 @@ api	running
 clickhouse	running
 collector	running
 demo	running
+dex	running
 edge	running
 health-monitor	running
 ingest-auth	running
+oauth2-proxy	running
 webhook-sink	running
 ```
 
 The `demo` profile adds a sample workload (three services that send traces,
 logs, events and gauges) and a receiver for alert webhooks. Leave the flag
-out to run without them. Only the `edge` service publishes OTLP, and TLS is
-required on both OTLP ports.
+out to run without them. Only `edge` publishes OTLP or the UI/API, and HTTPS
+is required.
 
 ## 3. Run the smoke test
 
@@ -74,24 +75,26 @@ PASS  logs without token rejected (401)
 ...
 PASS  internal shared token rejected at edge (401)
 PASS  per-service rate limit returns 429 (1)
+PASS  OIDC login creates a proxy session (0)
+...
+PASS  ui without auth redirects to OIDC (302)
+PASS  session cookie is HttpOnly and Secure (0)
 ...
 PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 68 `PASS` lines. Some checks wait for the next metrics scrape,
+There are 73 `PASS` lines. Some checks wait for the next metrics scrape,
 container health or alert evaluation, so the test takes up to two minutes.
 Any `FAIL` line names the check and what it got.
 
 The test sends one span, two log records (one of them an event) and gauges
-over OTLP HTTPS, reads them back from ClickHouse and through the query API,
-and checks named-token authentication and rate limiting. It verifies that
-the API's database user is read-only and limited, that secrets are masked,
-that the health monitor is running and that the stack reports its own
-metrics. It also checks that alert rules fire, including a 90% disk-usage
-calculation, a webhook is delivered and a webhook to the cloud metadata
-address is blocked.
+over OTLP HTTPS, reads them back through an authenticated OIDC session, and
+checks named-token authentication and rate limiting. It verifies the real
+Dex login, secure cookies, API input guardrails, read-only database users,
+redaction, health monitoring and self-metrics. It also checks alert firing,
+percentage math, webhook delivery and metadata-address blocking.
 
 ## 4. Send your own telemetry
 
@@ -109,20 +112,28 @@ export REQUESTS_CA_BUNDLE="$PWD/.secrets/tls/ca.crt"   # Python
 
 ## 5. Look at it
 
-Open `http://127.0.0.1:8000/`, paste the value of `TRACEMELT_API_TOKEN` from
-`.env` and sign in. With the demo workload running, **Overview** lists
-`storefront`, `inventory` and `payments`. See [Use the web UI](../using-tracemelt/ui.md).
+Trust `.secrets/tls/ca.crt` in your browser or operating system, then open
+`https://127.0.0.1:8000/`. Sign in with `TRACEMELT_DEX_USER_EMAIL` and
+`TRACEMELT_DEX_USER_PASSWORD` from `.env` and approve the login. With the demo
+workload running, **Overview** lists `storefront`, `inventory` and `payments`.
+See [Use the web UI](../using-tracemelt/ui.md) and
+[OIDC](../operations/oidc.md).
 
-The same data is available from the query API:
+The same data is available from the query API after an OIDC login:
 
 ```bash
-TOKEN=$(grep TRACEMELT_API_TOKEN .env | cut -d= -f2)
-curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8000/api/services"
+export TRACEMELT_OIDC_BASE_URL=https://127.0.0.1:8000
+JAR=$(mktemp)
+python3 scripts/oidc-login.py "$JAR"
+curl --cacert .secrets/tls/ca.crt -b "$JAR" \
+  "$TRACEMELT_OIDC_BASE_URL/api/services"
+rm -f "$JAR"
 ```
 
 Expected output, with your own service names:
 
 ```text
+OIDC login succeeded
 [{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
 ```
 
@@ -154,17 +165,19 @@ The same firings are listed under **Alerts** in the UI. See
 | `health-monitor` stays unhealthy | The monitor loop is not updating its state. Check `docker compose logs health-monitor`; this does not by itself mean ClickHouse is down. |
 | Smoke test fails at `collector health` | The collector is still starting or is restarting. Check `docker compose logs collector`. |
 | `schema-init` exits with an error | ClickHouse was not reachable when the tables were being created. Check `docker compose logs schema-init clickhouse`, then run `docker compose up -d` again. |
+| OIDC login fails or loops | Check `docker compose logs dex oauth2-proxy edge`. Confirm the issuer, redirect URL and local CA, and use the generated `TRACEMELT_DEX_*` credentials. |
 
 ## Stop and clean up
 
 ```bash
 docker compose down        # keeps data
-docker compose down -v     # deletes telemetry, the collector queue and monitor cooldown state
+docker compose down -v     # deletes telemetry, queues, monitor state and local Dex state
 ```
 
 ## Related
 
 - [Ingest TLS, credentials and rate limits](../operations/ingest-security.md)
+- [OIDC for the UI and API](../operations/oidc.md)
 - [Node.js and Python SDKs](../instrumentation/sdks.md)
 - [Use the web UI](../using-tracemelt/ui.md)
 - [Alert rules and limitations](../alerting/rules.md)

@@ -38,16 +38,18 @@ command has a recorded expected output.
 
 ## Phase 1: harden single-node
 
-State: started. Done so far: secrets from the environment, TLS-only OTLP with
-named per-service credentials and per-token rate limits, a persistent collector
-queue (tested with a 300 second outage and a collector restart), ClickHouse
-with no published ports, query guardrails on a read-only ClickHouse user, a
-token guard on the API, a webhook allowlist with SSRF protection, collector and
-ClickHouse self-metrics with alert rules, including an 80% disk usage rule, an
-independent ClickHouse outage monitor with persistent cooldowns, default
-redaction, backup with a tested restore into a scratch database.
+State: done on 2026-12-08. Secrets come from the environment. OTLP uses TLS,
+named per-service credentials and per-token rate limits. The UI and API use
+HTTPS and a verified OIDC login with no direct API port. The collector has a
+persistent queue tested with a 300 second outage and a collector restart.
+ClickHouse has no published ports, queries use a read-only limited user, and
+webhooks use an allowlist with SSRF protection. Self-metrics include an 80%
+disk usage alert, and an independent outage monitor has persistent cooldowns.
+Default redaction, backup with a tested restore into a scratch database and
+fail-open SDK tests are verified.
 
-Not done: OIDC for the UI.
+External identity-provider compatibility is unverified. RBAC, teams and
+service accounts belong to Phase 2.
 
 The Node.js and Python SDKs exist with fail-open, overload and shutdown
 tests. They are not published.

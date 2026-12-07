@@ -17,6 +17,7 @@ let timer = null;      // auto-refresh for the current view
 let ticker = null;     // "updated Ns ago" clock
 let token = 0;         // bumps on every navigation so late responses are dropped
 let serviceOrder = []; // fixed colour order: a service keeps its colour for the session
+let authMode = "token";
 
 // ---------- DOM helpers ----------
 
@@ -708,6 +709,10 @@ function showSignIn(message) {
   stopTimers();
   token++;
   bar.hidden = true;
+  if (authMode === "oidc") {
+    window.location.assign("/oauth2/start?rd=" + encodeURIComponent(location.pathname + location.hash));
+    return;
+  }
   const input = h("input", { type: "password", name: "token", autocomplete: "current-password", required: true,
     placeholder: "API token", "aria-label": "API token" });
   const note = h("p", { class: "notice err", role: "alert" }, message || "");
@@ -759,6 +764,9 @@ function route() {
 
 async function start() {
   try {
+    const res = await fetch("/api/auth-mode", { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error("auth mode unavailable");
+    authMode = (await res.json()).oidc ? "oidc" : "token";
     await api("/session");
   } catch (err) {
     return showSignIn(err instanceof SignedOut ? "" : "The API did not answer.");
@@ -769,6 +777,7 @@ async function start() {
 }
 
 document.getElementById("sign-out").addEventListener("click", async () => {
+  if (authMode === "oidc") return window.location.assign("/oauth2/sign_out");
   await fetch("/api/session", { method: "DELETE" }).catch(() => {});
   showSignIn();
 });

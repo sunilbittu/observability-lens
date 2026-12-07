@@ -1,42 +1,47 @@
 # Query API reference
 
 !!! warning "Status: prototype"
-    Verified on 2026-11-27 by `scripts/smoke.sh` and the unit tests in
+    Verified on 2026-12-08 by `scripts/smoke.sh` and the unit tests in
     `api/tests`. Paths and response fields may change without notice. Applies
     to: `dev`.
 
-The query API is a read-only HTTP service over the `otel_*` tables. It listens
-on `127.0.0.1:8000` by default.
+The query API is a read-only HTTP service over the `otel_*` tables. It has no
+published host port; NGINX exposes it with oauth2-proxy over HTTPS on
+`https://127.0.0.1:8000` by default.
 
 ## Authentication
 
-Every endpoint except `/api/health` and `POST /api/session` requires
-`Authorization: Bearer <TRACEMELT_API_TOKEN>` or the session cookie described
-below. A missing or wrong token returns
-`401`. The ingest token is not accepted.
+Every endpoint except `GET /api/health` and `GET /api/auth-mode` requires an
+authenticated OIDC session. Missing authentication returns `401`; browser
+requests go to the login flow. The old API and ingest tokens are not accepted.
+There is one viewer level and no roles or audit log yet.
 
-This single shared token is a temporary guard. There are no users, roles or
-audit log yet.
+Log in through the local Dex provider and use the resulting proxy cookie:
 
 ```bash
-TOKEN=$(grep TRACEMELT_API_TOKEN .env | cut -d= -f2)
-curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8000/api/services"
+export TRACEMELT_OIDC_BASE_URL=https://127.0.0.1:8000
+JAR=$(mktemp)
+python3 scripts/oidc-login.py "$JAR"
+curl --cacert .secrets/tls/ca.crt -b "$JAR" \
+  "$TRACEMELT_OIDC_BASE_URL/api/services"
+rm -f "$JAR"
 ```
 
 Expected output after the smoke test has run, with your own service names:
 
 ```text
+OIDC login succeeded
 [{"service":"smoke-1795785046-21234","spans":1,"error_spans":0}]
 ```
 
+See [OIDC](../operations/oidc.md) for external provider configuration.
+
 ## Browser session
 
-The web UI signs in with `POST /api/session` and a JSON body
-`{"token": "<TRACEMELT_API_TOKEN>"}`. A correct token returns `204` and sets
-the cookie `tracemelt_session` (`HttpOnly`, `SameSite=Strict`, 12 hours). The
-cookie value is derived from the token and is not the token. `DELETE
-/api/session` clears it. `GET /api/session` returns `{"signed_in": true}` or
-`401`.
+oauth2-proxy issues an `HttpOnly`, `Secure`, host-prefixed session cookie.
+`GET /api/session` returns `{"signed_in": true}` when that cookie is valid.
+`POST` and `DELETE /api/session` return `410`: login and logout belong to the
+proxy, not the old token-session API.
 
 ## Endpoints
 
@@ -96,7 +101,7 @@ concatenated into a statement.
   trace duration only when the root span covers the whole trace.
 - `q` is a substring scan, not an indexed search. On large tables it will hit
   the 10 second limit.
-- No pagination, no caching, no CORS, no TLS.
+- No pagination, caching, CORS or legacy API-token authentication mode.
 - Error responses carry a short reason only. Details are in `docker compose logs api`.
 
 ## Related

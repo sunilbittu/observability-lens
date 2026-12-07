@@ -5,6 +5,7 @@ server_tokens off;
     resolver_timeout 2s;
 
     limit_req_zone $http_authorization zone=ingest:10m rate=${TRACEMELT_INGEST_RATE_PER_MINUTE}r/m;
+    limit_req_zone $binary_remote_addr zone=ui:10m rate=120r/m;
 
     ssl_certificate /etc/nginx/tls/server.crt;
     ssl_certificate_key /etc/nginx/tls/server.key;
@@ -25,7 +26,8 @@ server_tokens off;
 
         location = /_ingest_auth {
             internal;
-            proxy_pass http://ingest-auth:8001/validate;
+            set $ingest_auth http://ingest-auth:8001/validate;
+            proxy_pass $ingest_auth;
             proxy_pass_request_body off;
             proxy_set_header Content-Length "";
             proxy_set_header Authorization $http_authorization;
@@ -53,7 +55,8 @@ server_tokens off;
 
         location = /_ingest_auth {
             internal;
-            proxy_pass http://ingest-auth:8001/validate;
+            set $ingest_auth http://ingest-auth:8001/validate;
+            proxy_pass $ingest_auth;
             proxy_pass_request_body off;
             proxy_set_header Content-Length "";
             proxy_set_header Authorization $http_authorization;
@@ -68,5 +71,77 @@ server_tokens off;
             grpc_read_timeout 15s;
             set $collector_grpc grpc://collector:4317;
             grpc_pass $collector_grpc;
+        }
+    }
+
+    server {
+        listen 8000 ssl;
+        http2 on;
+        client_max_body_size 1m;
+        limit_req_status 429;
+
+        location /dex/ {
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-Host $host;
+            proxy_set_header X-Forwarded-Port $server_port;
+            set $dex http://dex:5556;
+            proxy_pass $dex;
+        }
+
+        location = /_oidc_auth {
+            internal;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-Forwarded-Uri $request_uri;
+            proxy_set_header X-Forwarded-Proto https;
+            set $oidc_auth http://oauth2-proxy:4180/oauth2/auth;
+            proxy_pass $oidc_auth;
+        }
+
+        location = /api/health {
+            set $api_health http://api:8000;
+            proxy_pass $api_health;
+        }
+
+        location = /api/auth-mode {
+            set $api_auth_mode http://api:8000;
+            proxy_pass $api_auth_mode;
+        }
+
+        location /oauth2/ {
+            limit_req zone=ui burst=60 nodelay;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-Host $host;
+            proxy_set_header X-Forwarded-Port $server_port;
+            set $oidc http://oauth2-proxy:4180;
+            proxy_pass $oidc;
+        }
+
+        location /api/ {
+            limit_req zone=ui burst=60 nodelay;
+            auth_request /_oidc_auth;
+            auth_request_set $email $upstream_http_x_auth_request_email;
+            proxy_set_header X-Tracemelt-Proxy-Auth "${TRACEMELT_OIDC_PROXY_SECRET}";
+            proxy_set_header X-Forwarded-Email $email;
+            proxy_set_header X-Forwarded-User $email;
+            set $api http://api:8000;
+            proxy_pass $api;
+        }
+
+        location / {
+            limit_req zone=ui burst=60 nodelay;
+            auth_request /_oidc_auth;
+            auth_request_set $email $upstream_http_x_auth_request_email;
+            error_page 401 = @oidc_login;
+            proxy_set_header X-Tracemelt-Proxy-Auth "${TRACEMELT_OIDC_PROXY_SECRET}";
+            proxy_set_header X-Forwarded-Email $email;
+            proxy_set_header X-Forwarded-User $email;
+            set $ui http://api:8000;
+            proxy_pass $ui;
+        }
+
+        location @oidc_login {
+            return 302 /oauth2/start?rd=$uri;
         }
     }

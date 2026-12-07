@@ -33,6 +33,7 @@ nav:
   - Operations:
       - Self-observability and data handling: operations/self-observability.md
       - Ingest TLS, credentials and rate limits: operations/ingest-security.md
+      - OIDC for the UI and API: operations/oidc.md
       - Back up and restore: operations/backup-and-restore.md
   - Reference:
       - Query API: api/query-api.md
@@ -44,3 +45,4 @@ nav:
       - "ADR 0002: alert rules in a file": project/adr/0002-alert-rules-file.md
       - "ADR 0003: ClickHouse outage monitor": project/adr/0003-clickhouse-outage-monitor.md
       - "ADR 0004: ingest edge": project/adr/0004-ingest-edge.md
+      - "ADR 0005: OIDC at the UI edge": project/adr/0005-oidc-proxy.md
