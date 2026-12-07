@@ -27,7 +27,7 @@ send() { # first last -> number of requests answered 200, retrying rate limits
         -H 'Content-Type: application/json' -H "Authorization: Bearer $outage_token" \
         --data '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"'"$run"'"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","body":{"stringValue":"record '"$i"'"}}]}]}]}')
       if [ "$code" = 200 ]; then ok=$((ok + 1)); break; fi
-      [ "$code" = 429 ] && sleep 1 || break
+      case "$code" in 429|502|503|504) sleep 1 ;; *) break ;; esac
     done
   done
   echo "$ok"

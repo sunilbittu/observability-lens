@@ -1,6 +1,8 @@
 server_tokens off;
     access_log /dev/stdout;
     error_log /dev/stderr warn;
+    resolver 127.0.0.11 valid=5s;
+    resolver_timeout 2s;
 
     limit_req_zone $http_authorization zone=ingest:10m rate=${TRACEMELT_INGEST_RATE_PER_MINUTE}r/m;
 
@@ -38,7 +40,8 @@ server_tokens off;
             proxy_set_header Connection "";
             proxy_http_version 1.1;
             proxy_read_timeout 15s;
-            proxy_pass http://collector:4318;
+            set $collector_http http://collector:4318;
+            proxy_pass $collector_http;
         }
     }
 
@@ -63,6 +66,7 @@ server_tokens off;
             grpc_set_header Authorization "Bearer ${TRACEMELT_INGEST_TOKEN}";
             grpc_set_header X-Tracemelt-Service $service;
             grpc_read_timeout 15s;
-            grpc_pass grpc://collector:4317;
+            set $collector_grpc grpc://collector:4317;
+            grpc_pass $collector_grpc;
         }
     }

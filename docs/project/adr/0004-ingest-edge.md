@@ -14,7 +14,8 @@ against a broken or abusive client exhausting the stack.
 
 - A pinned NGINX container is the only published OTLP entry point. It terminates
   TLS on ports 4317 and 4318 and forwards to the collector on the private
-  Compose network.
+  Compose network. Upstream names are resolved through Docker at request time
+  so a collector restart does not leave a cached container address.
 - Named credentials are supplied through `TRACEMELT_INGEST_SERVICE_TOKENS`.
   A small stateless verifier checks them with constant-time token comparison.
   NGINX replaces an accepted credential with the collector's internal shared
