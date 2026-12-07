@@ -44,6 +44,7 @@ api	running
 clickhouse	running
 collector	running
 demo	running
+health-monitor	running
 webhook-sink	running
 ```
 
@@ -61,6 +62,7 @@ Expected output:
 
 ```text
 PASS  collector health (200)
+PASS  health monitor healthy (healthy)
 PASS  logs without token rejected (401)
 ...
 PASS  slow query killed by time limit (Code: 159)
@@ -68,15 +70,17 @@ PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 65 `PASS` lines. Some checks wait for the next metrics scrape or
-alert evaluation, so the test takes up to two minutes. Any `FAIL` line names the check and what it got.
+There are 66 `PASS` lines. Some checks wait for the next metrics scrape,
+container health or alert evaluation, so the test takes up to two minutes.
+Any `FAIL` line names the check and what it got.
 
 The test sends one span, two log records (one of them an event) and gauges
 over OTLP HTTP, reads them back from ClickHouse and through the query API,
 checks that the API's database user is read-only and limited, that secrets
-are masked and that the stack reports its own metrics, and checks that
-alert rules fire, including a 90% disk-usage calculation, a webhook is
-delivered and a webhook to the cloud metadata address is blocked.
+are masked, that the health monitor is running and that the stack reports
+its own metrics. It also checks that alert rules fire, including a 90%
+disk-usage calculation, a webhook is delivered and a webhook to the cloud
+metadata address is blocked.
 
 ## 4. Send your own telemetry
 
@@ -132,6 +136,7 @@ The same firings are listed under **Alerts** in the UI. See
 | `required variable ... is missing a value: run scripts/init-env.sh` | No `.env`. Run step 1. |
 | `port is already allocated` | Another process holds an OTLP port. Change the `TRACEMELT_*_PORT` values in `.env`. |
 | `alerts` keeps restarting | The rules file is invalid. `docker compose logs alerts` names the rule and the reason. |
+| `health-monitor` stays unhealthy | The monitor loop is not updating its state. Check `docker compose logs health-monitor`; this does not by itself mean ClickHouse is down. |
 | Smoke test fails at `collector health` | The collector is still starting or is restarting. Check `docker compose logs collector`. |
 | `schema-init` exits with an error | ClickHouse was not reachable when the tables were being created. Check `docker compose logs schema-init clickhouse`, then run `docker compose up -d` again. |
 
@@ -139,7 +144,7 @@ The same firings are listed under **Alerts** in the UI. See
 
 ```bash
 docker compose down        # keeps data
-docker compose down -v     # deletes stored telemetry and the collector queue
+docker compose down -v     # deletes telemetry, the collector queue and monitor cooldown state
 ```
 
 ## Related

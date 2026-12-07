@@ -30,6 +30,10 @@ ignored by git.
 | `TRACEMELT_CLICKHOUSE_READER_PASSWORD` | generated | Password of the read-only ClickHouse user `tracemelt_reader` that the query API uses. Can be changed later; restart `clickhouse` and `api`. |
 | `TRACEMELT_CLICKHOUSE_ALERT_PASSWORD` | generated | Password of the ClickHouse user `tracemelt_alert` that the alert engine uses. |
 | `TRACEMELT_ALERT_INTERVAL_SECONDS` | `30` | Seconds between evaluation passes, minimum 5. Not written by `init-env.sh`. |
+| `TRACEMELT_HEALTH_CHECK_INTERVAL_SECONDS` | `10` | Seconds between ClickHouse `SELECT 1` health checks, 1 to 300. Not written by `init-env.sh`. |
+| `TRACEMELT_CLICKHOUSE_OUTAGE_FAILURES` | `3` | Consecutive failed health checks before an outage notification, 1 to 100. Not written by `init-env.sh`. |
+| `TRACEMELT_CLICKHOUSE_OUTAGE_COOLDOWN_SECONDS` | `3600` | Minimum time between delivered outage notifications, 0 to 604800. Failed or blocked attempts retry after 60 seconds. Not written by `init-env.sh`. |
+| `TRACEMELT_CLICKHOUSE_OUTAGE_WEBHOOK_URL` | `http://webhook-sink:8080/alerts` | Destination for outage notifications. The usual webhook allowlist and SSRF rules apply. Not written by `init-env.sh`. |
 | `TRACEMELT_WEBHOOK_ALLOWED_HOSTS` | `webhook-sink` | Hosts alert webhooks may be sent to. See [webhooks](../alerting/rules.md#where-webhooks-may-go). Not written by `init-env.sh`. |
 | `TRACEMELT_WEBHOOK_PRIVATE_HOSTS` | `webhook-sink` | Allowed hosts that may resolve to private addresses. Not written by `init-env.sh`. |
 | `TRACEMELT_BACKUP_PASSWORD` | generated | Password for backup archives. Letters and digits only. See [back up and restore](../operations/backup-and-restore.md). |
@@ -80,6 +84,11 @@ On 2026-11-27 `scripts/outage-test.sh 300` passed: ClickHouse was stopped for
 ClickHouse was still down, 20 more records were sent, and all 40 were in
 ClickHouse 26 seconds after it came back, with no duplicates.
 
+On 2026-12-07 `scripts/outage-test.sh 60` also passed: the health monitor
+delivered an outage webhook while ClickHouse was stopped, restarting the
+monitor did not duplicate it, and all 40 queued records arrived without
+duplicates after recovery.
+
 ## Known limitations
 
 - **A collector started during a ClickHouse outage leaves `EventName` empty.**
@@ -90,7 +99,7 @@ ClickHouse 26 seconds after it came back, with no duplicates.
   before it reaches the on-disk queue. A collector crash loses that window.
 - **Outages longer than 10 minutes drop data.** Retries are bounded on
   purpose. The `collector-export-queue-backlog` rule warns when batches are
-  waiting, but a full ClickHouse outage cannot raise an alert.
+  waiting, and the independent health monitor sends outage webhooks.
 - **Alerting is basic.** See [alert limitations](../alerting/rules.md#limitations).
 - **One shared ingest token.** No per-service credentials.
 - **Redaction is a safety net**, see [what is masked](../operations/self-observability.md#what-is-masked-by-default).

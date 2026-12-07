@@ -42,6 +42,12 @@ services:
     volumes:
       - collector-queue:/var/lib/otelcol/queue
 
+  health-monitor-init:
+    image: busybox:1.37.0
+    command: ["chown", "-R", "10001:10001", "/var/lib/tracemelt"]
+    volumes:
+      - health-monitor-data:/var/lib/tracemelt
+
   # Runs the exporter's own DDL once per `up`, then exits. Keeps the schema
   # exporter-owned while letting the long-running collector start without ClickHouse.
   schema-init:
@@ -136,6 +142,40 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Independent of ClickHouse: delivers an outage webhook even when the alert engine
+  # cannot run. SQLite in the named volume suppresses duplicates across restarts.
+  health-monitor:
+    build: ./api
+    image: tracemelt/api:dev
+    command: ["python", "-m", "app.health_monitor"]
+    environment:
+      TRACEMELT_CLICKHOUSE_HOST: clickhouse
+      TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
+      TRACEMELT_CLICKHOUSE_ALERT_USER: tracemelt_alert
+      TRACEMELT_CLICKHOUSE_ALERT_PASSWORD: ${TRACEMELT_CLICKHOUSE_ALERT_PASSWORD:?run scripts/init-env.sh}
+      TRACEMELT_HEALTH_CHECK_INTERVAL_SECONDS: ${TRACEMELT_HEALTH_CHECK_INTERVAL_SECONDS:-10}
+      TRACEMELT_CLICKHOUSE_OUTAGE_FAILURES: ${TRACEMELT_CLICKHOUSE_OUTAGE_FAILURES:-3}
+      TRACEMELT_CLICKHOUSE_OUTAGE_COOLDOWN_SECONDS: ${TRACEMELT_CLICKHOUSE_OUTAGE_COOLDOWN_SECONDS:-3600}
+      TRACEMELT_CLICKHOUSE_OUTAGE_WEBHOOK_URL: ${TRACEMELT_CLICKHOUSE_OUTAGE_WEBHOOK_URL:-http://webhook-sink:8080/alerts}
+      TRACEMELT_WEBHOOK_ALLOWED_HOSTS: ${TRACEMELT_WEBHOOK_ALLOWED_HOSTS:-webhook-sink}
+      TRACEMELT_WEBHOOK_PRIVATE_HOSTS: ${TRACEMELT_WEBHOOK_PRIVATE_HOSTS:-webhook-sink}
+      TRACEMELT_HEALTH_MONITOR_STATE: /var/lib/tracemelt/health-monitor.db
+    volumes:
+      - health-monitor-data:/var/lib/tracemelt
+    mem_limit: 64m
+    read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sqlite3,time,sys; db=os.environ['TRACEMELT_HEALTH_MONITOR_STATE']; ts=sqlite3.connect(db).execute('SELECT last_pass FROM monitor_state WHERE id=1').fetchone()[0]; sys.exit(0 if time.time()-ts<60 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      clickhouse:
+        condition: service_started
+      health-monitor-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   # Optional sample workload: docker compose --profile demo up -d
   demo:
     profiles: [demo]
@@ -168,3 +208,4 @@ services:
 volumes:
   clickhouse-data:
   collector-queue:
+  health-monitor-data:

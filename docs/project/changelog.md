@@ -42,6 +42,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `metric_percentage` alert signal: averages two gauges independently and
   returns their percentage, with missing data and zero denominators handled
   as `no_data`.
+- Independent ClickHouse outage monitor: three failed `SELECT 1` checks send a
+  webhook even while the rule engine cannot run. SQLite persists cooldowns,
+  failed deliveries retry, and the outage test checks delivery and restart
+  behavior.
 - `scripts/backup.sh` and `scripts/restore-test.sh`, run in CI.
 - Node.js and Python SDKs in `sdk/`, unpublished: thin wrappers over the
   upstream OpenTelemetry SDKs with `count`, `gauge`, `timing` and `event`
