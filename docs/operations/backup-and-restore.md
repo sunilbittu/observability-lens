@@ -1,9 +1,13 @@
 # Back up and restore
 
 !!! warning "Status: prototype"
-    Verified on 2026-11-27: a backup of 46,330 rows was restored into a
-    scratch database and read back. Restoring over a live database has not
-    been tested. Applies to: `dev`.
+    Scratch-database restores are supported by `scripts/restore-test.sh`.
+    Restoring over a live production database has not been tested.
+
+Phase 2 needs a **matched backup set**: ClickHouse contains telemetry and
+Postgres contains users, teams, service accounts, rules, alert state, silences,
+outbox notifications and audit history. Backing up only ClickHouse is no longer
+a complete application backup.
 
 ## Take a backup
 
@@ -14,89 +18,79 @@ scripts/backup.sh
 Expected output:
 
 ```text
-wrote backups/tracemelt-20261127T182618Z.zip (2.0M)
+wrote backups/tracemelt-20261208T091500Z.zip (2.0M)
+wrote backups/tracemelt-20261208T091500Z.postgres (80K)
 ```
 
-The archive holds every table in the telemetry database, including
-`alert_events`. It is written inside the ClickHouse data volume, copied to
-`./backups/` on the host and then removed from the volume. `./backups/` is
-ignored by git.
+- The `.zip` is a password-protected ClickHouse backup. Its password is
+  `TRACEMELT_BACKUP_PASSWORD` in `.env`.
+- The `.postgres` is a custom-format `pg_dump`. Store it with the same care as
+  the database: it contains configuration, identities and token hashes.
+- Both files are written with mode `0600` in the git-ignored `backups/` folder.
 
-The archive is a password-protected zip. The password is
-`TRACEMELT_BACKUP_PASSWORD` in `.env`. Store the archives and `.env` in
-different places: an archive without the password cannot be restored, and
-the two together expose the data. Treat the zip password as a deterrent, not
-as strong encryption, and encrypt the archive again before sending it
-somewhere you do not control.
+The zip password is a deterrent, not strong encryption. Encrypt the complete
+backup set again before sending it to storage you do not control. Store `.env`
+separately from the archives.
 
-## Test that a backup restores
+## Test the backup set
 
 ```bash
-scripts/restore-test.sh backups/tracemelt-20261127T182618Z.zip
+scripts/restore-test.sh backups/tracemelt-20261208T091500Z.zip
 ```
 
-Expected output, with your own row counts:
+The script derives the Postgres filename by replacing `.zip` with `.postgres`.
+It restores ClickHouse as `tracemelt_restore_check`, restores Postgres into a
+scratch database of the same name, reads telemetry and application tables, and
+then drops both scratch databases. Live data is not modified. A wrong ClickHouse
+password must be refused. Old backups without `.postgres` produce an explicit
+SKIP and do not prove that application state is recoverable.
 
-```text
-PASS  restore with a wrong password is refused (refused)
-PASS  restore completed (1)
-rows restored (live count in brackets):
-  otel_logs: 14156 (14156)
-  otel_traces: 29682 (29682)
-  otel_metrics_gauge: 2316 (2316)
-  otel_metrics_sum: 104 (104)
-  alert_events: 72 (72)
-PASS  restored logs are not empty (1)
-PASS  restored traces are not empty (1)
-PASS  a restored log record reads back (1)
-PASS  a restored trace reads back by id (1)
-restore test: all checks passed
+Run this after every backup you intend to rely on.
+
+## Restore after data loss
+
+The following is the tested restore primitive, not a verified production
+cutover. Stop writers first:
+
+```bash
+docker compose stop collector alerts ingest-auth api
 ```
 
-The script restores into a scratch database called
-`tracemelt_restore_check`, checks it and drops it. The live data is not
-touched. The restored counts are at or below the live counts, because the
-live tables keep growing.
+Copy the ClickHouse archive into the container and restore it as `otel`:
 
-Run this after every backup you intend to rely on. A backup that has not been
-restored is not known to work.
+```bash
+docker compose cp backups/tracemelt-TIMESTAMP.zip \
+  clickhouse:/var/lib/clickhouse/backups/restore.zip
+docker compose exec clickhouse clickhouse-client \
+  --user "$TRACEMELT_CLICKHOUSE_USER" --password "$TRACEMELT_CLICKHOUSE_PASSWORD" \
+  --query "RESTORE DATABASE otel FROM File('/var/lib/clickhouse/backups/restore.zip') SETTINGS password = '$TRACEMELT_BACKUP_PASSWORD'"
+```
 
-## Restore after losing the data
+Recreate the application database, then restore its matching dump:
 
-This procedure has not been tested end to end. It is the same `RESTORE`
-statement the test uses, pointed at the real database.
+```bash
+docker compose exec postgres dropdb -U "$TRACEMELT_POSTGRES_USER" --if-exists "$TRACEMELT_POSTGRES_DB"
+docker compose exec postgres createdb -U "$TRACEMELT_POSTGRES_USER" "$TRACEMELT_POSTGRES_DB"
+docker compose cp backups/tracemelt-TIMESTAMP.postgres postgres:/tmp/restore.postgres
+docker compose exec postgres pg_restore --no-owner -U "$TRACEMELT_POSTGRES_USER" \
+  -d "$TRACEMELT_POSTGRES_DB" /tmp/restore.postgres
+```
 
-1. Stop the services that write: `docker compose stop collector alerts`.
-   The collector's senders will retry; anything they give up on is lost.
-2. Copy the archive in:
-   `docker compose cp backups/NAME.zip clickhouse:/var/lib/clickhouse/backups/restore.zip`
-3. Open a client: `docker compose exec clickhouse clickhouse-client --user "$TRACEMELT_CLICKHOUSE_USER" --password`
-4. If the database still exists and you want to replace it:
-   `DROP DATABASE otel SYNC`
-5. `RESTORE DATABASE otel FROM File('/var/lib/clickhouse/backups/restore.zip') SETTINGS password = 'THE_BACKUP_PASSWORD'`
-6. Start everything: `docker compose up -d`.
+Run `docker compose up -d --build`, check `db-init`, and run
+`scripts/smoke.sh`. Do not restore only one side of the set unless you
+intentionally accept the resulting identity, state and telemetry mismatch.
 
 ## Limitations
 
-- **No schedule.** Nothing runs backups for you. Use cron or a timer on the
-  host.
-- **No retention.** Old archives in `./backups/` are never deleted.
-- **Full backups only.** Every run copies everything, and the copy sits on
-  the data volume until it has been moved out, so the volume needs that much
-  free space.
-- **Not shipped off the host.** A backup on the same machine does not survive
-  losing the machine.
-- **The collector queue is not backed up.** Data waiting in it during a
-  restore is delivered afterwards, or lost if the queue volume is lost too.
-- **The health monitor's SQLite state is not backed up.** Losing the
-  `health-monitor-data` volume resets outage-notification cooldown history.
-- **Local Dex state is not backed up.** Losing `dex-data` resets the development
-  provider's signing keys and login state and requires a new OIDC login.
-- **Data newer than the backup is lost** on restore. Telemetry also expires
-  after `TRACEMELT_RETENTION`, so an old backup restores into tables that
-  will soon delete those rows.
+- No scheduler, backup retention policy, incremental backups or automatic remote
+  shipping are provided.
+- Full ClickHouse backups need free space on the data volume while the archive
+  is copied out.
+- The collector queue is not backed up. Data waiting there may arrive after a
+  restore or be lost if its volume is lost.
+- Health-monitor SQLite state and local Dex state are not included.
+- Data newer than the backup is lost on restore, and restored telemetry remains
+  subject to the ClickHouse TTL.
+- Highly available or point-in-time recovery belongs to later phases.
 
-## Related
-
-- [Configuration reference](../reference/configuration.md)
-- [Self-observability and data handling](self-observability.md)
+See [Upgrades](upgrades.md) for the pre-upgrade procedure.

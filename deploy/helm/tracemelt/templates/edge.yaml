@@ -1,0 +1,163 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oauth2-proxy
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: oauth2-proxy
+          image: {{ .Values.images.oauth2Proxy }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - { name: OAUTH2_PROXY_PROVIDER, value: oidc }
+            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: {{ required "oidc.issuerUrl is required" .Values.oidc.issuerUrl | quote }} }
+            - { name: OAUTH2_PROXY_SKIP_OIDC_DISCOVERY, value: {{ .Values.oidc.skipDiscovery | quote }} }
+            - { name: OAUTH2_PROXY_LOGIN_URL, value: "" }
+            - { name: OAUTH2_PROXY_REDEEM_URL, value: "" }
+            - { name: OAUTH2_PROXY_OIDC_JWKS_URL, value: "" }
+            - { name: OAUTH2_PROXY_PROFILE_URL, value: "" }
+            - { name: OAUTH2_PROXY_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }} }
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: oidc-client-secret } }
+            - { name: OAUTH2_PROXY_REDIRECT_URL, value: {{ required "oidc.redirectUrl is required" .Values.oidc.redirectUrl | quote }} }
+            - { name: OAUTH2_PROXY_USE_SYSTEM_TRUST_STORE, value: "true" }
+            - { name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256 }
+            - { name: OAUTH2_PROXY_SCOPE, value: "openid profile email" }
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: oidc-cookie-secret } }
+            - { name: OAUTH2_PROXY_COOKIE_NAME, value: __Host-tracemelt }
+            - { name: OAUTH2_PROXY_COOKIE_SECURE, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_HTTPONLY, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax }
+            - { name: OAUTH2_PROXY_EMAIL_DOMAINS, value: {{ .Values.oidc.emailDomains | quote }} }
+            - { name: OAUTH2_PROXY_WHITELIST_DOMAINS, value: {{ .Values.oidc.whitelistDomains | quote }} }
+            - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
+            - { name: OAUTH2_PROXY_UPSTREAMS, value: "http://api:8000" }
+            - { name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "true" }
+            - { name: OAUTH2_PROXY_SET_XAUTHREQUEST, value: "true" }
+            - { name: OAUTH2_PROXY_PREFER_EMAIL_TO_USER, value: "true" }
+            - { name: OAUTH2_PROXY_SKIP_AUTH_ROUTES, value: "GET=^/api/health,GET=^/api/auth-mode" }
+            - { name: OAUTH2_PROXY_API_ROUTES, value: "^/api/" }
+            - { name: OAUTH2_PROXY_SESSION_COOKIE_MINIMAL, value: "true" }
+            {{- if .Values.oidc.caSecret }}
+            - { name: OAUTH2_PROXY_PROVIDER_CA_FILE, value: /etc/tracemelt/ca.crt }
+            {{- end }}
+          ports: [{ containerPort: 4180 }]
+          {{- if .Values.oidc.caSecret }}
+          volumeMounts:
+            - { name: oidc-ca, mountPath: /etc/tracemelt/ca.crt, subPath: ca.crt }
+          {{- end }}
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+      {{- if .Values.oidc.caSecret }}
+      volumes:
+        - name: oidc-ca
+          secret: { secretName: {{ .Values.oidc.caSecret }} }
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - port: 4180
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+  annotations: {{- .Values.service.annotations | toYaml | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: edge
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: otlp-grpc, port: 4317 }
+    - { name: otlp-http, port: 4318 }
+    - { name: https, port: 8000 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: edge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: edge
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: edge
+          image: {{ .Values.images.edge }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: TRACEMELT_INGEST_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: ingest-token } }
+            - { name: TRACEMELT_INGEST_RATE_PER_MINUTE, value: {{ .Values.ingest.ratePerMinute | quote }} }
+            - { name: TRACEMELT_INGEST_RATE_BURST, value: {{ .Values.ingest.rateBurst | quote }} }
+            - name: TRACEMELT_OIDC_PROXY_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: oidc-proxy-secret } }
+          ports:
+            - { containerPort: 4317 }
+            - { containerPort: 4318 }
+            - { containerPort: 8000 }
+          readinessProbe:
+            exec:
+              command: ["wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1:4318/health"]
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/templates/default.conf.template, subPath: nginx.conf.template }
+            - { name: tls, mountPath: /etc/nginx/tls/server.crt, subPath: tls.crt }
+            - { name: tls, mountPath: /etc/nginx/tls/server.key, subPath: tls.key }
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-config }
+        - name: tls
+          secret: { secretName: {{ required "tlsSecret is required" .Values.tlsSecret }} }
+---
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-edge
+  annotations: {{- .Values.ingress.annotations | toYaml | nindent 4 }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.host is required when ingress is enabled" .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: edge
+                port: { number: 8000 }
+{{- end }}

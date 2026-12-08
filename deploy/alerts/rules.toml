@@ -1,9 +1,9 @@
-# tracemelt alert rules. Status: prototype.
-# Edit this file, then restart the alerts service: docker compose restart alerts
+# Initial alert rules imported by db-init only when the rules table is empty.
+# After bootstrap, manage rules through the UI or /api/rules; editing this file has no effect.
 # Reference and limitations: docs/alerting/rules.md
 #
 # The rules below match the demo workload (docker compose --profile demo) and send to its
-# webhook receiver. Replace them with your own.
+# webhook receiver. Replace them with your own before the first database initialization.
 
 [[rule]]
 name = "payments-failed-spans"

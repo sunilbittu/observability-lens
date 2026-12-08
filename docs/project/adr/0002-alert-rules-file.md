@@ -1,8 +1,9 @@
 # ADR 0002: Alert rules in a file, alert state in ClickHouse
 
-!!! warning "Status: prototype"
-    Accepted on 2026-11-27 as a stopgap. To be replaced when Postgres is
-    added in Phase 2. Applies to: `dev`.
+!!! warning "Status: superseded"
+    Accepted on 2026-11-27 as a stopgap and replaced by
+    [ADR 0006](0006-postgres-application-state.md) in Phase 2. This page records
+    the historical decision; it does not describe current behavior.
 
 ## Context
 

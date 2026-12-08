@@ -1,40 +1,38 @@
-"""tracemelt query API. Status: prototype.
-
-Read-only access to the otel_* tables that the collector's clickhouseexporter owns.
-Every query is a fixed statement with server-side bound parameters; no SQL is built
-from user input. Time, memory and row limits are enforced by the ClickHouse profile
-of the read-only user, so this process cannot raise them.
-"""
+"""tracemelt query and management API."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import mimetypes
 import os
+import secrets
 import threading
+from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path as FsPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import clickhouse_connect
 from clickhouse_connect import common
 from clickhouse_connect.driver.exceptions import ClickHouseError
 from fastapi import APIRouter, Cookie, Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from psycopg import Error as PostgresError
+
+from . import alert_state, alerts, db, identity
 
 log = logging.getLogger("tracemelt.api")
-
-# One shared client serves concurrent requests, so it must not pin a session.
 common.set_setting("autogenerate_session_id", False)
-
 _client = None
 _client_lock = threading.Lock()
 
 
 def get_client():
-    """Connect lazily so the API can start, and report unhealthy, while ClickHouse is down."""
     global _client
     if _client is None:
         with _client_lock:
@@ -56,8 +54,6 @@ SESSION_SECONDS = 12 * 3600
 
 
 def _session_value() -> str:
-    """Cookie value for the browser UI. Derived from the API token, so the token itself
-    never reaches browser storage. Rotating the token ends every session."""
     key = os.environ["TRACEMELT_API_TOKEN"].encode()
     return hmac.new(key, b"tracemelt-session-v1", hashlib.sha256).hexdigest()
 
@@ -69,22 +65,32 @@ def _same(a: str, b: str) -> bool:
 def require_token(authorization: Annotated[str | None, Header()] = None,
                   tracemelt_session: Annotated[str | None, Cookie()] = None,
                   x_tracemelt_proxy_auth: Annotated[str | None, Header()] = None,
-                  x_forwarded_email: Annotated[str | None, Header()] = None) -> None:
-    """In OIDC mode, trust identity only from the authenticated proxy on the private network."""
+                  x_forwarded_email: Annotated[str | None, Header()] = None) -> identity.Identity:
     if os.environ.get("TRACEMELT_OIDC_PROXY") == "1":
         if x_forwarded_email and len(x_forwarded_email) <= 320 and x_tracemelt_proxy_auth and \
                 _same(x_tracemelt_proxy_auth, os.environ["TRACEMELT_OIDC_PROXY_SECRET"]):
-            return
+            return identity.for_email(x_forwarded_email)
     elif authorization and authorization.startswith("Bearer ") and \
             _same(authorization[len("Bearer "):], os.environ["TRACEMELT_API_TOKEN"]):
-        return
+        return identity.local_admin()
     elif tracemelt_session and _same(tracemelt_session, _session_value()):
-        return
+        return identity.local_admin()
     raise HTTPException(status_code=401, detail="missing or invalid authentication",
                         headers={"WWW-Authenticate": "Bearer"})
 
 
-# ClickHouse error codes that mean a guardrail stopped the query.
+def require_role(role: str):
+    def dependency(user: Annotated[identity.Identity, Depends(require_token)]) -> identity.Identity:
+        if not user.can(role):
+            raise HTTPException(status_code=403, detail=f"{role} role required")
+        return user
+    return dependency
+
+
+CurrentUser = Annotated[identity.Identity, Depends(require_token)]
+Operator = Annotated[identity.Identity, Depends(require_role("operator"))]
+Admin = Annotated[identity.Identity, Depends(require_role("admin"))]
+
 _LIMIT_CODES = {
     "Code: 159": (504, "query exceeded the time limit"),
     "Code: 241": (422, "query exceeded the memory limit"),
@@ -102,7 +108,7 @@ def run(sql: str, parameters: dict[str, Any]) -> list[dict[str, Any]]:
                 raise HTTPException(status_code=status, detail=detail) from exc
         log.error("clickhouse query failed: %s", text[:500])
         raise HTTPException(status_code=502, detail="storage query failed") from exc
-    except Exception as exc:  # connection refused, DNS, timeout
+    except Exception as exc:
         global _client
         _client = None
         log.error("clickhouse unreachable: %s", str(exc)[:500])
@@ -110,18 +116,29 @@ def run(sql: str, parameters: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(zip(result.column_names, row)) for row in result.result_rows]
 
 
-# Shared, bounded query parameters.
 Since = Annotated[int, Query(ge=1, le=10080, description="Look back this many minutes (max 7 days).")]
 Limit = Annotated[int, Query(ge=1, le=1000)]
 Service = Annotated[str | None, Query(max_length=200)]
 TraceId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 TraceIdQuery = Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")]
 
-# The exporter has written both spellings across versions.
 _IS_ERROR = "lower(StatusCode) IN ('error', 'status_code_error')"
+_SCOPE = "({scoped:UInt8} = 0 OR has({allowed:Array(String)}, ServiceName))"
 
 app = FastAPI(title="tracemelt query API", version="0.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+
+
+@app.exception_handler(PostgresError)
+def postgres_unavailable(request: Request, exc: PostgresError):
+    log.error("Postgres request failed: %s", str(exc)[:500])
+    return JSONResponse(status_code=503, content={"detail": "application state unavailable"})
+
+
+def scope(user: identity.Identity, service: str | None = None) -> dict[str, Any]:
+    if service and user.restricted and service not in user.services:
+        raise HTTPException(status_code=403, detail="service is outside your teams")
+    return {"scoped": int(user.restricted), "allowed": user.services}
 
 
 @app.get("/api/auth-mode")
@@ -131,9 +148,10 @@ def auth_mode() -> dict[str, bool]:
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    """Unauthenticated. Reports only whether storage answers."""
     try:
         get_client().query("SELECT 1")
+        if not db.healthy():
+            raise RuntimeError("Postgres unavailable")
     except Exception as exc:
         global _client
         _client = None
@@ -147,7 +165,6 @@ class SignIn(BaseModel):
 
 @app.post("/api/session", status_code=204)
 def sign_in(body: SignIn, response: Response) -> None:
-    """Exchange the API token for an HttpOnly session cookie in non-OIDC mode."""
     if os.environ.get("TRACEMELT_OIDC_PROXY") == "1":
         raise HTTPException(status_code=410, detail="token sign-in is disabled; use OIDC")
     if not _same(body.token, os.environ["TRACEMELT_API_TOKEN"]):
@@ -165,27 +182,28 @@ def sign_out(response: Response) -> None:
 
 
 @api.get("/session")
-def session() -> dict[str, bool]:
-    """Lets the UI ask whether it is signed in."""
-    return {"signed_in": True}
+def session(user: CurrentUser) -> dict[str, Any]:
+    return {"signed_in": True, "email": user.email, "role": user.role, "teams": user.teams}
 
 
 @api.get("/services")
-def services(since_minutes: Since = 60) -> list[dict[str, Any]]:
+def services(user: CurrentUser, since_minutes: Since = 60) -> list[dict[str, Any]]:
+    parameters = {"since": since_minutes, **scope(user)}
     return run(
         f"""
         SELECT ServiceName AS service, count() AS spans, countIf({_IS_ERROR}) AS error_spans
         FROM otel_traces
-        WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}})
+        WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
         GROUP BY ServiceName ORDER BY spans DESC LIMIT 500
-        """,
-        {"since": since_minutes},
+        """, parameters,
     )
 
 
 @api.get("/traces")
-def traces(since_minutes: Since = 60, limit: Limit = 50, service: Service = None,
+def traces(user: CurrentUser, since_minutes: Since = 60, limit: Limit = 50, service: Service = None,
            errors_only: bool = False) -> list[dict[str, Any]]:
+    parameters = {"since": since_minutes, "service": service or "", "errors_only": int(errors_only),
+                  "limit": limit, **scope(user, service)}
     return run(
         f"""
         SELECT TraceId AS trace_id,
@@ -196,20 +214,20 @@ def traces(since_minutes: Since = 60, limit: Limit = 50, service: Service = None
                argMin(SpanName, Timestamp) AS first_span,
                argMin(ServiceName, Timestamp) AS first_service
         FROM otel_traces
-        WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}})
+        WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
           AND ({{service:String}} = '' OR TraceId IN (
                 SELECT TraceId FROM otel_traces
-                WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND ServiceName = {{service:String}}))
+                WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND ServiceName = {{service:String}}
+                  AND {_SCOPE}))
         GROUP BY TraceId
         HAVING {{errors_only:UInt8}} = 0 OR error_spans > 0
         ORDER BY started_at DESC LIMIT {{limit:UInt32}}
-        """,
-        {"since": since_minutes, "service": service or "", "errors_only": int(errors_only), "limit": limit},
+        """, parameters,
     )
 
 
 @api.get("/traces/{trace_id}")
-def trace(trace_id: TraceId) -> list[dict[str, Any]]:
+def trace(trace_id: TraceId, user: CurrentUser) -> list[dict[str, Any]]:
     spans = run(
         f"""
         SELECT SpanId AS span_id, ParentSpanId AS parent_span_id, SpanName AS name,
@@ -217,115 +235,454 @@ def trace(trace_id: TraceId) -> list[dict[str, Any]]:
                Duration AS duration_ns, StatusCode AS status_code, StatusMessage AS status_message,
                {_IS_ERROR} AS is_error, SpanAttributes AS attributes
         FROM otel_traces
-        WHERE TraceId = {{trace_id:String}}
+        WHERE TraceId = {{trace_id:String}} AND {_SCOPE}
         ORDER BY Timestamp LIMIT 5000
         """,
-        {"trace_id": trace_id},
+        {"trace_id": trace_id, **scope(user)},
     )
     if not spans:
         raise HTTPException(status_code=404, detail="trace not found")
     return spans
 
 
-def _logs(events_only: bool, since: int, limit: int, service: str | None, q: str | None,
-          trace_id: str | None, event_name: str | None) -> list[dict[str, Any]]:
+def _logs(user: identity.Identity, events_only: bool, since: int, limit: int, service: str | None,
+          q: str | None, trace_id: str | None, event_name: str | None) -> list[dict[str, Any]]:
     return run(
-        """
+        f"""
         SELECT Timestamp AS timestamp, ServiceName AS service, SeverityText AS severity,
                Body AS body, TraceId AS trace_id, SpanId AS span_id, LogAttributes AS attributes
         FROM otel_logs
-        WHERE Timestamp >= now() - toIntervalMinute({since:UInt32})
-          AND ({service:String} = '' OR ServiceName = {service:String})
-          AND ({q:String} = '' OR positionCaseInsensitive(Body, {q:String}) > 0)
-          AND ({trace_id:String} = '' OR TraceId = {trace_id:String})
-          AND ({events_only:UInt8} = 0 OR LogAttributes['tracemelt.event'] = 'true')
-          AND ({event_name:String} = '' OR LogAttributes['event.name'] = {event_name:String})
-        ORDER BY Timestamp DESC LIMIT {limit:UInt32}
+        WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+          AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+          AND ({{q:String}} = '' OR positionCaseInsensitive(Body, {{q:String}}) > 0)
+          AND ({{trace_id:String}} = '' OR TraceId = {{trace_id:String}})
+          AND ({{events_only:UInt8}} = 0 OR LogAttributes['tracemelt.event'] = 'true')
+          AND ({{event_name:String}} = '' OR LogAttributes['event.name'] = {{event_name:String}})
+        ORDER BY Timestamp DESC LIMIT {{limit:UInt32}}
         """,
         {"since": since, "service": service or "", "q": q or "", "trace_id": trace_id or "",
-         "events_only": int(events_only), "event_name": event_name or "", "limit": limit},
+         "events_only": int(events_only), "event_name": event_name or "", "limit": limit,
+         **scope(user, service)},
     )
 
 
 @api.get("/logs")
-def logs(since_minutes: Since = 60, limit: Limit = 100, service: Service = None,
-         q: Annotated[str | None, Query(max_length=200)] = None,
-         trace_id: TraceIdQuery = None) -> list[dict[str, Any]]:
-    return _logs(False, since_minutes, limit, service, q, trace_id, None)
+def logs(user: CurrentUser, since_minutes: Since = 60, limit: Limit = 100, service: Service = None,
+         q: Annotated[str | None, Query(max_length=200)] = None, trace_id: TraceIdQuery = None) -> list[dict[str, Any]]:
+    return _logs(user, False, since_minutes, limit, service, q, trace_id, None)
 
 
 @api.get("/events")
-def events(since_minutes: Since = 60, limit: Limit = 100, service: Service = None,
+def events(user: CurrentUser, since_minutes: Since = 60, limit: Limit = 100, service: Service = None,
            name: Annotated[str | None, Query(max_length=200)] = None) -> list[dict[str, Any]]:
-    return _logs(True, since_minutes, limit, service, None, None, name)
+    return _logs(user, True, since_minutes, limit, service, None, None, name)
+
+
+def _pg_scope(user: identity.Identity) -> tuple[bool, list[str]]:
+    return user.restricted, user.services
 
 
 @api.get("/alerts")
-def alert_events(since_minutes: Since = 1440, limit: Limit = 200,
+def alert_events(user: CurrentUser, since_minutes: Since = 1440, limit: Limit = 200,
                  rule: Annotated[str | None, Query(max_length=64)] = None) -> list[dict[str, Any]]:
-    """What the alert engine recorded: one 'fired' row per firing, then one 'delivery' row per webhook attempt."""
-    try:
-        return run(
-            """
-            SELECT Timestamp AS timestamp, Kind AS kind, RuleName AS rule, Signal AS signal,
-                   Value AS value, Comparator AS comparator, Threshold AS threshold,
-                   WindowSeconds AS window_seconds, Outcome AS outcome, Detail AS detail
-            FROM alert_events
-            WHERE Timestamp >= now() - toIntervalMinute({since:UInt32})
-              AND ({rule:String} = '' OR RuleName = {rule:String})
-            ORDER BY Timestamp DESC LIMIT {limit:UInt32}
-            """,
-            {"since": since_minutes, "rule": rule or "", "limit": limit},
-        )
-    except HTTPException as exc:
-        # The table is created by the alert engine on its first pass. Before that there is nothing to list.
-        if exc.status_code == 502 and "Code: 60" in str(exc.__cause__):
-            return []
-        raise
+    restricted, services = _pg_scope(user)
+    return db.rows("""
+        SELECT e.id, e.created_at AS timestamp, e.kind, e.rule_name AS rule, e.series_key,
+               e.labels, e.value, e.outcome, e.detail
+        FROM alert_events e LEFT JOIN rules r ON r.id = e.rule_id
+        WHERE e.created_at >= now() - (%s || ' minutes')::interval
+          AND (%s = '' OR e.rule_name = %s)
+          AND (%s = false OR COALESCE(r.config->>'service', e.labels->>'service', '') = ANY(%s))
+        ORDER BY e.created_at DESC LIMIT %s
+    """, (since_minutes, rule or "", rule or "", restricted, services, limit))
+
+
+@api.get("/alert-states")
+def alert_states(user: CurrentUser) -> list[dict[str, Any]]:
+    restricted, services = _pg_scope(user)
+    return db.rows("""
+        SELECT s.rule_id, r.name AS rule, s.series_key, s.labels, s.status, s.value,
+               s.first_fired_at, s.last_fired_at, s.last_evaluated_at, s.detail, r.version
+        FROM alert_states s JOIN rules r ON r.id = s.rule_id
+        WHERE (%s = false OR COALESCE(r.config->>'service', s.labels->>'service', '') = ANY(%s))
+        ORDER BY s.status, r.name, s.series_key
+    """, (restricted, services))
 
 
 @api.get("/metrics")
-def metrics(since_minutes: Since = 60) -> list[dict[str, Any]]:
-    """Metric names seen recently. Only gauges can be charted so far."""
+def metrics(user: CurrentUser, since_minutes: Since = 60) -> list[dict[str, Any]]:
     return run(
-        """
+        f"""
         SELECT MetricName AS name, 'gauge' AS type, 1 AS chartable, count() AS points
-        FROM otel_metrics_gauge WHERE TimeUnix >= now() - toIntervalMinute({since:UInt32})
+        FROM otel_metrics_gauge WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
         GROUP BY MetricName
         UNION ALL
         SELECT MetricName AS name, 'sum' AS type, 0 AS chartable, count() AS points
-        FROM otel_metrics_sum WHERE TimeUnix >= now() - toIntervalMinute({since:UInt32})
+        FROM otel_metrics_sum WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+        GROUP BY MetricName
+        UNION ALL
+        SELECT MetricName AS name, 'histogram' AS type, 1 AS chartable, count() AS points
+        FROM otel_metrics_histogram WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
         GROUP BY MetricName
         ORDER BY name LIMIT 2000
         """,
-        {"since": since_minutes},
+        {"since": since_minutes, **scope(user)},
     )
 
 
 @api.get("/metrics/gauge")
-def gauge_series(name: Annotated[str, Query(min_length=1, max_length=255)],
+def gauge_series(user: CurrentUser, name: Annotated[str, Query(min_length=1, max_length=255)],
                  since_minutes: Since = 60,
                  step_seconds: Annotated[int, Query(ge=10, le=3600)] = 60,
                  service: Service = None) -> list[dict[str, Any]]:
-    """Per-service avg, min and max of a gauge in fixed time buckets."""
     if since_minutes * 60 // step_seconds > 1500:
         raise HTTPException(status_code=422, detail="too many buckets: raise step_seconds or lower since_minutes")
     return run(
-        """
-        SELECT toStartOfInterval(TimeUnix, toIntervalSecond({step:UInt32})) AS bucket,
+        f"""
+        SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
                ServiceName AS service, avg(Value) AS avg, min(Value) AS min, max(Value) AS max
         FROM otel_metrics_gauge
-        WHERE MetricName = {name:String}
-          AND TimeUnix >= now() - toIntervalMinute({since:UInt32})
-          AND ({service:String} = '' OR ServiceName = {service:String})
+        WHERE MetricName = {{name:String}}
+          AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+          AND ({{service:String}} = '' OR ServiceName = {{service:String}})
         GROUP BY bucket, service ORDER BY bucket, service LIMIT 10000
         """,
-        {"name": name, "since": since_minutes, "step": step_seconds, "service": service or ""},
+        {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
+         **scope(user, service)},
     )
 
 
-app.include_router(api)
+@api.get("/metrics/histogram")
+def histogram_series(user: CurrentUser, name: Annotated[str, Query(min_length=1, max_length=255)],
+                     since_minutes: Since = 60,
+                     step_seconds: Annotated[int, Query(ge=10, le=3600)] = 60,
+                     service: Service = None) -> list[dict[str, Any]]:
+    if since_minutes * 60 // step_seconds > 1500:
+        raise HTTPException(status_code=422, detail="too many buckets: raise step_seconds or lower since_minutes")
+    raw = run(
+        f"""
+        SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
+               ServiceName AS service, ExplicitBounds AS bounds, BucketCounts AS counts,
+               Count AS count, Sum AS sum
+        FROM otel_metrics_histogram
+        WHERE MetricName = {{name:String}}
+          AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+          AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+        ORDER BY bucket, service LIMIT 10000
+        """,
+        {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
+         **scope(user, service)},
+    )
+    grouped: dict[tuple[Any, str], dict[str, Any]] = {}
+    for item in raw:
+        key = (item["bucket"], item["service"])
+        bounds = [float(value) for value in item["bounds"]]
+        counts = [float(value) for value in item["counts"]]
+        if len(counts) != len(bounds) + 1:
+            raise HTTPException(status_code=422, detail="histogram has inconsistent bucket counts")
+        aggregate = grouped.setdefault(key, {"bounds": bounds, "counts": [0.0] * len(counts), "sum": 0.0, "count": 0})
+        if aggregate["bounds"] != bounds:
+            raise HTTPException(status_code=422, detail="histogram buckets changed within a time bucket")
+        aggregate["counts"] = [a + b for a, b in zip(aggregate["counts"], counts)]
+        aggregate["sum"] += float(item["sum"])
+        aggregate["count"] += int(item["count"])
+    result = []
+    for (bucket, service_name), item in grouped.items():
+        count = item["count"]
+        result.append({
+            "bucket": bucket, "service": service_name,
+            "avg": item["sum"] / count if count else 0.0,
+            "p50": alerts._histogram_quantile(item["bounds"], item["counts"], 0.50),
+            "p90": alerts._histogram_quantile(item["bounds"], item["counts"], 0.90),
+            "p95": alerts._histogram_quantile(item["bounds"], item["counts"], 0.95),
+            "p99": alerts._histogram_quantile(item["bounds"], item["counts"], 0.99),
+            "count": count,
+        })
+    return sorted(result, key=lambda item: (item["bucket"], item["service"]))
 
+
+class RoleInput(BaseModel):
+    role: Literal["viewer", "operator", "admin"]
+
+
+@api.get("/users")
+def users(user: Admin) -> list[dict[str, Any]]:
+    return db.rows("SELECT email, role, created_at, updated_at FROM users ORDER BY email")
+
+
+@api.put("/users/{email}")
+def set_user_role(email: str, body: RoleInput, user: Admin) -> dict[str, Any]:
+    email = email.lower()
+    if len(email) > 320 or "@" not in email:
+        raise HTTPException(status_code=422, detail="valid email required")
+    with db.transaction() as conn:
+        if body.role != "admin":
+            current = conn.execute("SELECT role FROM users WHERE email = %s", (email,)).fetchone()
+            if current and current[0] == "admin" and conn.execute(
+                    "SELECT count(*) FROM users WHERE role = 'admin'").fetchone()[0] == 1:
+                raise HTTPException(status_code=409, detail="cannot demote the last admin")
+        conn.execute("""
+            INSERT INTO users(email, role) VALUES (%s, %s)
+            ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
+        """, (email, body.role))
+        db.audit(conn, user.email, "set_role", "user", email, {"role": body.role})
+    return {"email": email, "role": body.role}
+
+
+class TeamInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+    services: list[str] = Field(default_factory=list, max_length=500)
+    members: dict[str, Literal["viewer", "operator"]] = Field(default_factory=dict, max_length=500)
+
+
+def _team(team_id: str) -> dict[str, Any]:
+    team = db.row("SELECT id, name, description, created_at, updated_at FROM teams WHERE id = %s", (team_id,))
+    if not team:
+        raise HTTPException(status_code=404, detail="team not found")
+    team["services"] = [r["service"] for r in db.rows(
+        "SELECT service FROM team_services WHERE team_id = %s ORDER BY service", (team_id,))]
+    team["members"] = db.rows(
+        "SELECT email, role FROM team_members WHERE team_id = %s ORDER BY email", (team_id,))
+    return team
+
+
+def _validate_team(body: TeamInput) -> None:
+    if any(not service or len(service) > 200 for service in body.services):
+        raise HTTPException(status_code=422, detail="team service names must be 1 to 200 characters")
+    if any(len(email) > 320 or "@" not in email for email in body.members):
+        raise HTTPException(status_code=422, detail="team members must have valid email addresses")
+
+
+@api.get("/teams")
+def teams(user: Admin) -> list[dict[str, Any]]:
+    return [_team(item["id"]) for item in db.rows("SELECT id FROM teams ORDER BY name")]
+
+
+@api.post("/teams", status_code=201)
+def create_team(body: TeamInput, user: Admin) -> dict[str, Any]:
+    _validate_team(body)
+    team_id = "team_" + secrets.token_hex(12)
+    _write_team(team_id, body, user, "create")
+    return _team(team_id)
+
+
+@api.put("/teams/{team_id}")
+def update_team(team_id: str, body: TeamInput, user: Admin) -> dict[str, Any]:
+    _validate_team(body)
+    if not db.row("SELECT id FROM teams WHERE id = %s", (team_id,)):
+        raise HTTPException(status_code=404, detail="team not found")
+    _write_team(team_id, body, user, "update")
+    return _team(team_id)
+
+
+def _write_team(team_id: str, body: TeamInput, user: identity.Identity, action: str) -> None:
+    with db.transaction() as conn:
+        conn.execute("""
+            INSERT INTO teams(id, name, description) VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = now()
+        """, (team_id, body.name, body.description))
+        conn.execute("DELETE FROM team_members WHERE team_id = %s", (team_id,))
+        conn.execute("DELETE FROM team_services WHERE team_id = %s", (team_id,))
+        for email, role in body.members.items():
+            email = email.lower()
+            conn.execute("INSERT INTO users(email) VALUES (%s) ON CONFLICT (email) DO NOTHING", (email,))
+            conn.execute("INSERT INTO team_members(team_id, email, role) VALUES (%s, %s, %s)", (team_id, email, role))
+        for service in body.services:
+            conn.execute("INSERT INTO team_services(team_id, service) VALUES (%s, %s)", (team_id, service))
+        db.audit(conn, user.email, action, "team", team_id,
+                 {"name": body.name, "services": body.services, "members": body.members})
+
+
+@api.delete("/teams/{team_id}", status_code=204)
+def delete_team(team_id: str, user: Admin) -> None:
+    with db.transaction() as conn:
+        if conn.execute("DELETE FROM teams WHERE id = %s", (team_id,)).rowcount == 0:
+            raise HTTPException(status_code=404, detail="team not found")
+        db.audit(conn, user.email, "delete", "team", team_id)
+
+
+class ServiceAccountInput(BaseModel):
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    team_id: str | None = None
+
+
+@api.get("/service-accounts")
+def service_accounts(user: Admin) -> list[dict[str, Any]]:
+    return db.rows("""
+        SELECT s.id, s.name, s.team_id, t.name AS team, s.enabled, s.created_at, s.updated_at, s.last_used_at
+        FROM service_accounts s LEFT JOIN teams t ON t.id = s.team_id ORDER BY s.name
+    """)
+
+
+def _service_account(account_id: str) -> dict[str, Any]:
+    account = db.row("""
+        SELECT id, name, team_id, enabled, created_at, updated_at, last_used_at
+        FROM service_accounts WHERE id = %s
+    """, (account_id,))
+    if not account:
+        raise HTTPException(status_code=404, detail="service account not found")
+    return account
+
+
+def _check_team(team_id: str | None) -> None:
+    if team_id and not db.row("SELECT id FROM teams WHERE id = %s", (team_id,)):
+        raise HTTPException(status_code=422, detail="team does not exist")
+
+
+@api.post("/service-accounts", status_code=201)
+def create_service_account(body: ServiceAccountInput, user: Admin) -> dict[str, Any]:
+    _check_team(body.team_id)
+    account_id, token = "sa_" + secrets.token_hex(12), secrets.token_hex(32)
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO service_accounts(id, name, team_id, token_hash) VALUES (%s, %s, %s, %s)",
+            (account_id, body.name, body.team_id, db.token_hash(token)),
+        )
+        db.audit(conn, user.email, "create", "service_account", account_id, {"name": body.name, "team_id": body.team_id})
+    return {**_service_account(account_id), "token": token}
+
+
+@api.post("/service-accounts/{account_id}/rotate")
+def rotate_service_account(account_id: str, user: Admin) -> dict[str, Any]:
+    _service_account(account_id)
+    token = secrets.token_hex(32)
+    with db.transaction() as conn:
+        conn.execute("UPDATE service_accounts SET token_hash = %s, updated_at = now() WHERE id = %s",
+                     (db.token_hash(token), account_id))
+        db.audit(conn, user.email, "rotate", "service_account", account_id)
+    return {**_service_account(account_id), "token": token}
+
+
+@api.delete("/service-accounts/{account_id}", status_code=204)
+def disable_service_account(account_id: str, user: Admin) -> None:
+    _service_account(account_id)
+    with db.transaction() as conn:
+        conn.execute("UPDATE service_accounts SET enabled = false, updated_at = now() WHERE id = %s", (account_id,))
+        db.audit(conn, user.email, "disable", "service_account", account_id)
+
+
+def _rule_record(item: dict[str, Any]) -> dict[str, Any]:
+    return {**item, "config": item["config"]}
+
+
+@api.get("/rules")
+def list_rules(user: Operator) -> list[dict[str, Any]]:
+    return [_rule_record(item) for item in db.rows(
+        "SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules ORDER BY name")]
+
+
+@api.post("/rules", status_code=201)
+def create_rule(body: dict[str, Any], user: Operator) -> dict[str, Any]:
+    try:
+        rule = alerts.validate_rule(body)
+    except alerts.RuleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    rule_id = "rule_" + secrets.token_hex(12)
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO rules(id, name, config, created_by) VALUES (%s, %s, %s, %s)",
+                     (rule_id, rule.name, json.dumps(asdict(rule)), user.email))
+        db.audit(conn, user.email, "create", "rule", rule_id, asdict(rule))
+    return db.row("SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules WHERE id = %s", (rule_id,))
+
+
+@api.put("/rules/{rule_id}")
+def update_rule(rule_id: str, body: dict[str, Any], user: Operator) -> dict[str, Any]:
+    try:
+        rule = alerts.validate_rule(body)
+    except alerts.RuleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    with db.transaction() as conn:
+        updated = conn.execute("""
+            UPDATE rules SET name = %s, config = %s, version = version + 1, updated_at = now()
+            WHERE id = %s
+        """, (rule.name, json.dumps(asdict(rule)), rule_id))
+        if updated.rowcount == 0:
+            raise HTTPException(status_code=404, detail="rule not found")
+        conn.execute("DELETE FROM alert_states WHERE rule_id = %s", (rule_id,))
+        db.audit(conn, user.email, "update", "rule", rule_id, asdict(rule))
+    return db.row("SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules WHERE id = %s", (rule_id,))
+
+
+class EnabledInput(BaseModel):
+    enabled: bool
+
+
+@api.patch("/rules/{rule_id}")
+def set_rule_enabled(rule_id: str, body: EnabledInput, user: Operator) -> dict[str, Any]:
+    with db.transaction() as conn:
+        if conn.execute("UPDATE rules SET enabled = %s, updated_at = now() WHERE id = %s",
+                        (body.enabled, rule_id)).rowcount == 0:
+            raise HTTPException(status_code=404, detail="rule not found")
+        db.audit(conn, user.email, "enable" if body.enabled else "disable", "rule", rule_id)
+    return db.row("SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules WHERE id = %s", (rule_id,))
+
+
+@api.delete("/rules/{rule_id}", status_code=204)
+def delete_rule(rule_id: str, user: Operator) -> None:
+    with db.transaction() as conn:
+        if conn.execute("DELETE FROM rules WHERE id = %s", (rule_id,)).rowcount == 0:
+            raise HTTPException(status_code=404, detail="rule not found")
+        db.audit(conn, user.email, "delete", "rule", rule_id)
+
+
+class SilenceInput(BaseModel):
+    rule_id: str | None = None
+    series_key: str | None = Field(default=None, max_length=1000)
+    service: str | None = Field(default=None, max_length=200)
+    starts_at: datetime
+    ends_at: datetime
+    comment: str = Field(default="", max_length=500)
+
+
+@api.get("/silences")
+def list_silences(user: Operator) -> list[dict[str, Any]]:
+    return db.rows("""
+        SELECT s.*, r.name AS rule FROM silences s LEFT JOIN rules r ON r.id = s.rule_id
+        ORDER BY s.ends_at DESC LIMIT 1000
+    """)
+
+
+@api.post("/silences", status_code=201)
+def create_silence(body: SilenceInput, user: Operator) -> dict[str, Any]:
+    if body.ends_at <= body.starts_at:
+        raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
+    silence_id = "silence_" + secrets.token_hex(12)
+    with db.transaction() as conn:
+        conn.execute("""
+            INSERT INTO silences(id, rule_id, series_key, service, starts_at, ends_at, comment, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """, (silence_id, body.rule_id, body.series_key, body.service, body.starts_at,
+              body.ends_at, body.comment, user.email))
+        db.audit(conn, user.email, "create", "silence", silence_id, body.model_dump(mode="json"))
+    return db.row("SELECT * FROM silences WHERE id = %s", (silence_id,))
+
+
+@api.delete("/silences/{silence_id}", status_code=204)
+def delete_silence(silence_id: str, user: Operator) -> None:
+    with db.transaction() as conn:
+        if conn.execute("DELETE FROM silences WHERE id = %s", (silence_id,)).rowcount == 0:
+            raise HTTPException(status_code=404, detail="silence not found")
+        db.audit(conn, user.email, "delete", "silence", silence_id)
+
+
+@api.get("/outbox")
+def outbox(user: Operator, status: Literal["pending", "delivered", "blocked"] | None = None) -> list[dict[str, Any]]:
+    return db.rows("""
+        SELECT id, event_id, destination, status, attempts, next_attempt_at, last_error, created_at, delivered_at
+        FROM outbox WHERE (%s = '' OR status = %s) ORDER BY created_at DESC LIMIT 1000
+    """, (status or "", status or ""))
+
+
+@api.get("/audit")
+def audit_log(user: Admin, limit: Limit = 200) -> list[dict[str, Any]]:
+    return db.rows("""
+        SELECT id, actor, action, resource_type, resource_id, detail, created_at
+        FROM audit_log ORDER BY created_at DESC LIMIT %s
+    """, (limit,))
+
+
+app.include_router(api)
 
 _SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
@@ -347,6 +704,4 @@ async def security_headers(request: Request, call_next):
 
 
 mimetypes.add_type("font/woff2", ".woff2")
-
-# The UI shell is public and holds no data; everything it shows comes from /api behind the guard.
 app.mount("/", StaticFiles(directory=FsPath(__file__).parent / "static", html=True), name="ui")

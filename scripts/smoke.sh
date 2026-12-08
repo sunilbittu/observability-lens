@@ -29,6 +29,9 @@ ch() {
   docker compose exec -T clickhouse sh -c \
     'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" -q "$1"' _ "$1"
 }
+pg() {
+  docker compose exec -T postgres psql -U "$TRACEMELT_POSTGRES_USER" -d "$TRACEMELT_POSTGRES_DB" -Atc "$1" </dev/null
+}
 wait_count() { # name query
   local n=0 got=0
   while [ $n -lt 30 ]; do
@@ -55,6 +58,7 @@ logs='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[
  {"timeUnixNano":"'"$now"'","severityText":"INFO","body":{"stringValue":"order.placed"},"attributes":[
    {"key":"tracemelt.event","value":{"stringValue":"true"}},{"key":"event.name","value":{"stringValue":"order.placed"}}]}]}]}]}'
 metrics='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics":[{"name":"smoke.gauge","gauge":{"dataPoints":[{"timeUnixNano":"'"$now"'","asDouble":1}]}}]}]}]}'
+histogram='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics":[{"name":"smoke.latency","histogram":{"aggregationTemporality":2,"dataPoints":[{"timeUnixNano":"'"$now"'","count":"20","sum":300,"bucketCounts":["0","20","0"],"explicitBounds":[10,20]}]}}]}]}]}'
 
 check "collector health"            200 "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$health")"
 wait_healthy "health monitor healthy" health-monitor
@@ -66,6 +70,7 @@ check "metrics without token rejected" 401 "$(post /v1/metrics '' "$metrics")"
 check "traces accepted"  200 "$(post /v1/traces  "$smoke_token" "$traces")"
 check "logs accepted"    200 "$(post /v1/logs    "$smoke_token" "$logs")"
 check "metrics accepted" 200 "$(post /v1/metrics "$smoke_token" "$metrics")"
+check "histogram accepted" 200 "$(post /v1/metrics "$smoke_token" "$histogram")"
 
 rate_logs=${logs//$run/$run-rate}
 rate_logs=${rate_logs//$trace_id/$(openssl rand -hex 16)}
@@ -80,6 +85,7 @@ wait_count "trace stored"               "SELECT count() FROM otel_traces WHERE S
 wait_count "log stored with trace id"   "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body='smoke log' AND TraceId='$trace_id'"
 wait_count "event stored as tagged log" "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND LogAttributes['tracemelt.event']='true' AND LogAttributes['event.name']='order.placed'"
 wait_count "gauge stored"               "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.gauge'"
+wait_count "histogram stored"           "SELECT count() FROM otel_metrics_histogram WHERE ServiceName='$run' AND MetricName='smoke.latency'"
 check "rejected requests stored nothing" 2 "$(ch "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body IN ('smoke log', 'order.placed')")"
 
 # --- query API and browser OIDC --------------------------------------------
@@ -105,6 +111,10 @@ reader() { # runs SQL as the API's read-only user, prints the ClickHouse error c
   docker compose exec -T clickhouse sh -c \
     'clickhouse-client --user tracemelt_reader --password "$TRACEMELT_CLICKHOUSE_READER_PASSWORD" --database "$CLICKHOUSE_DB" -q "$1" </dev/null >/dev/null 2>/tmp/err && echo ok || grep -o "Code: [0-9]*" /tmp/err | head -1' _ "$1"
 }
+writer() {
+  docker compose exec -T clickhouse sh -c \
+    'clickhouse-client --user tracemelt_writer --password "$TRACEMELT_CLICKHOUSE_WRITER_PASSWORD" --database "$CLICKHOUSE_DB" -q "$1" </dev/null >/dev/null 2>/tmp/writer-err && echo ok || grep -o "Code: [0-9]*" /tmp/writer-err | head -1' _ "$1"
+}
 
 check "api health"                        200 "$(get_code /health '')"
 check "api without token rejected"        401 "$(get_code /traces '')"
@@ -120,6 +130,8 @@ check "api finds the log by text"         1 "$(get "/logs?service=$run&q=SMOKE%2
 check "api lists the event"               1 "$(get "/events?service=$run&name=order.placed" | count)"
 check "api lists the service"             1 "$(get "/services" | python3 -c 'import json,sys; print(sum(1 for r in json.load(sys.stdin) if r["service"]==sys.argv[1]))' "$run")"
 check "api charts the gauge"              1 "$(get "/metrics/gauge?name=smoke.gauge&service=$run" | count)"
+check "api charts the histogram"          1 "$(get "/metrics/histogram?name=smoke.latency&service=$run" | count)"
+check "histogram average and p95"         1 "$(get "/metrics/histogram?name=smoke.latency&service=$run" | python3 -c 'import json,sys; r=json.load(sys.stdin)[0]; print(int(abs(r["avg"]-15)<0.01 and abs(r["p95"]-19.5)<0.01))')"
 
 check "ui without auth redirects to OIDC" 302 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt "$ui/")"
 check "ui shell is served"                200 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" "$ui/")"
@@ -136,6 +148,25 @@ check "reader cannot raise its limits"    "Code: 164" "$(reader "SET max_executi
 check "reader cannot read other databases" "Code: 497" "$(reader "SELECT count() FROM system.users")"
 check "slow query killed by time limit"   "Code: 159" "$(reader "SELECT count() FROM numbers(100000000000) WHERE sipHash64(number) = 1")"
 check "large result killed by row limit"  "Code: 396" "$(reader "SELECT number FROM numbers(1000000)")"
+check "writer can read telemetry"          ok          "$(writer "SELECT count() FROM otel_logs")"
+check "writer cannot drop telemetry"       "Code: 497" "$(writer "DROP TABLE otel_logs")"
+check "writer cannot create tables"        "Code: 497" "$(writer "CREATE TABLE smoke_forbidden (x UInt8) ENGINE=Memory")"
+check "alert reader cannot write telemetry" "Code: 497" "$(docker compose exec -T clickhouse sh -c 'clickhouse-client --user tracemelt_alert --password "$TRACEMELT_CLICKHOUSE_ALERT_PASSWORD" --database "$CLICKHOUSE_DB" -q "INSERT INTO otel_logs (Body) SELECT '\''x'\''" </dev/null >/dev/null 2>/tmp/alert-err && echo ok || grep -o "Code: [0-9]*" /tmp/alert-err | head -1')"
+
+# Managed service accounts are created in Postgres and used at the real edge.
+account_name="managed-$run"
+account=$(curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' \
+  -X POST "$api/service-accounts" --data '{"name":"'"$account_name"'"}')
+account_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$account")
+account_token=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' <<<"$account")
+check "managed account returns one-time token" 64 "${#account_token}"
+check "managed account can ingest" 200 "$(post /v1/logs "$account_token" "$logs")"
+rotated=$(curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -X POST "$api/service-accounts/$account_id/rotate")
+new_token=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' <<<"$rotated")
+check "rotated old token is rejected" 401 "$(post /v1/logs "$account_token" "$logs")"
+check "rotated new token is accepted" 200 "$(post /v1/logs "$new_token" "$logs")"
+check "managed account can be disabled" 204 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -X DELETE "$api/service-accounts/$account_id")"
+check "disabled account is rejected" 401 "$(post /v1/logs "$new_token" "$logs")"
 
 # --- default redaction -----------------------------------------------------
 secrets='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$now"'","severityText":"INFO","body":{"stringValue":"redaction probe paid with 4111111111111111 header Authorization: Bearer abcdef1234567890"},"attributes":[
@@ -165,10 +196,9 @@ wait_gauge "collector reports its export queue size" otelcol_exporter_queue_size
 wait_gauge "clickhouse free disk space is collected" ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes tracemelt-clickhouse
 check "collector counts what it accepted" 1 "$(ch "SELECT toUInt8(count() > 0) FROM otel_metrics_sum WHERE MetricName='otelcol_receiver_accepted_log_records' AND TimeUnix >= now() - 180")"
 
-# --- alerting --------------------------------------------------------------
-# Two shipped rules watch for this marker: one sends to the demo receiver, one to the
-# cloud metadata address, which must be refused.
+# --- Postgres alerting, RBAC and audit --------------------------------------
 alert_start=$(date +%s)
+pg "DELETE FROM alert_states WHERE rule_id IN (SELECT id FROM rules WHERE name IN ('smoke-delivered','smoke-disk-percentage','smoke-blocked'))" >/dev/null
 disk_metrics='{"resourceMetrics":[{"resource":'"$res"',"scopeMetrics":[{"metrics":[
  {"name":"smoke.disk.used","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":90}]}},
  {"name":"smoke.disk.total","gauge":{"dataPoints":[{"timeUnixNano":"'"$(date +%s)"'000000000","asDouble":100}]}}
@@ -178,13 +208,22 @@ wait_count "disk used gauge stored"  "SELECT count() FROM otel_metrics_gauge WHE
 wait_count "disk total gauge stored" "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.disk.total'"
 marker='{"resourceLogs":[{"resource":'"$res"',"scopeLogs":[{"logRecords":[{"timeUnixNano":"'"$(date +%s)"'000000000","severityText":"INFO","body":{"stringValue":"tracemelt-smoke-alert"}}]}]}]}'
 check "alert marker accepted" 200 "$(post /v1/logs "$smoke_token" "$marker")"
-alert_rows() { # rule kind outcome -> 1 once such a row exists since this run began
-  ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='$1' AND Kind='$2' AND Outcome='$3' AND Timestamp >= toDateTime($alert_start)" 2>/dev/null || echo 0
+alert_rows() {
+  pg "SELECT (count(*) > 0)::int FROM alert_events WHERE rule_name='$1' AND kind='$2' AND outcome='$3' AND created_at >= to_timestamp($alert_start)" 2>/dev/null || echo 0
 }
-wait_alert() { # name rule kind outcome
+wait_alert() {
   local n=0 got=0
   while [ $n -lt 90 ]; do
     got=$(alert_rows "$2" "$3" "$4")
+    [ "$got" = "1" ] && break
+    sleep 1; n=$((n+1))
+  done
+  check "$1" 1 "$got"
+}
+wait_pg() {
+  local n=0 got=0
+  while [ $n -lt 90 ]; do
+    got=$(pg "$2" 2>/dev/null || echo 0)
     [ "$got" = "1" ] && break
     sleep 1; n=$((n+1))
   done
@@ -194,22 +233,71 @@ alert_user() {
   docker compose exec -T clickhouse sh -c \
     'clickhouse-client --user tracemelt_alert --password "$TRACEMELT_CLICKHOUSE_ALERT_PASSWORD" --database "$CLICKHOUSE_DB" -q "$1" </dev/null >/dev/null 2>/tmp/err && echo ok || grep -o "Code: [0-9]*" /tmp/err | head -1' _ "$1"
 }
+create_rule() {
+  curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' \
+    -X POST "$api/rules" --data "$2"
+}
 
-wait_alert "alert rule fired"                         smoke-delivered fired ""
-wait_alert "disk percentage alert fired"               smoke-disk-percentage fired ""
-check "disk percentage calculated from used and total" 1 "$(ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='smoke-disk-percentage' AND Kind='fired' AND Value BETWEEN 89.9 AND 90.1 AND Threshold=80 AND Timestamp >= toDateTime($alert_start)")"
-wait_alert "webhook to metadata address blocked"      smoke-blocked delivery blocked
-check "blocked webhook says why" 1 "$(ch "SELECT toUInt8(count() > 0) FROM alert_events WHERE RuleName='smoke-blocked' AND Outcome='blocked' AND Detail LIKE '%allowlist%' AND Timestamp >= toDateTime($alert_start)")"
+series_rule="$run-series"
+series=$(create_rule "$series_rule" '{"name":"'"$series_rule"'","signal":"log_count","search":"tracemelt-smoke-alert","group_by":["service"],"comparator":">","threshold":0,"window_seconds":60,"cooldown_seconds":0,"webhook_url":"http://webhook-sink:8080/alerts"}')
+series_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$series")
+hist_rule="$run-hist"
+create_rule "$hist_rule" '{"name":"'"$hist_rule"'","signal":"histogram_quantile","metric":"smoke.latency","quantile":0.95,"comparator":">","threshold":10,"window_seconds":60,"cooldown_seconds":0}' >/dev/null
+retry_rule="$run-retry"
+create_rule "$retry_rule" '{"name":"'"$retry_rule"'","signal":"log_count","search":"tracemelt-smoke-alert","comparator":">","threshold":0,"window_seconds":60,"cooldown_seconds":0,"webhook_url":"http://webhook-sink:8081/alerts"}' >/dev/null
+resolve_rule="$run-resolve"
+resolve_marker="tracemelt-smoke-resolve-$run"
+create_rule "$resolve_rule" '{"name":"'"$resolve_rule"'","signal":"log_count","search":"'"$resolve_marker"'","comparator":">","threshold":0,"window_seconds":60,"cooldown_seconds":0,"webhook_url":"http://webhook-sink:8080/alerts"}' >/dev/null
+resolve_log=${marker//tracemelt-smoke-alert/$resolve_marker}
+check "resolution marker accepted" 200 "$(post /v1/logs "$smoke_token" "$resolve_log")"
+silence_rule="$run-silence"
+silence=$(create_rule "$silence_rule" '{"name":"'"$silence_rule"'","signal":"log_count","search":"tracemelt-smoke-alert","comparator":">","threshold":0,"window_seconds":60,"cooldown_seconds":0,"webhook_url":"http://webhook-sink:8080/alerts"}')
+silence_rule_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$silence")
+silence_start=$(python3 -c 'from datetime import datetime,timedelta,timezone; print((datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat())')
+silence_end=$(python3 -c 'from datetime import datetime,timedelta,timezone; print((datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())')
+check "silence created" 201 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' -X POST "$api/silences" --data '{"rule_id":"'"$silence_rule_id"'","starts_at":"'"$silence_start"'","ends_at":"'"$silence_end"'","comment":"smoke"}')"
+
+wait_alert "alert rule fired" smoke-delivered fired ""
+wait_alert "disk percentage alert fired" smoke-disk-percentage fired ""
+check "disk percentage calculated from used and total" 1 "$(pg "SELECT (count(*) > 0)::int FROM alert_events e JOIN rules r ON r.id=e.rule_id WHERE r.name='smoke-disk-percentage' AND e.kind='fired' AND e.value BETWEEN 89.9 AND 90.1 AND (r.config->>'threshold')::float=80 AND e.created_at >= to_timestamp($alert_start)")"
+wait_alert "webhook to metadata address blocked" smoke-blocked delivery blocked
+check "blocked webhook says why" 1 "$(pg "SELECT (count(*) > 0)::int FROM alert_events WHERE rule_name='smoke-blocked' AND outcome='blocked' AND detail LIKE '%allowlist%' AND created_at >= to_timestamp($alert_start)")"
 if [ "$(docker compose ps --status running --format '{{.Service}}' webhook-sink 2>/dev/null)" = "webhook-sink" ]; then
   wait_alert "webhook delivered to the demo receiver" smoke-delivered delivery delivered
 else
   echo "SKIP  webhook delivery: the demo receiver is not running (start with --profile demo)"
 fi
-check "api lists alert events"              1 "$(get "/alerts?rule=smoke-delivered&since_minutes=5" | python3 -c 'import json,sys; print(int(len(json.load(sys.stdin)) > 0))')"
-check "alert user can read telemetry"       ok          "$(alert_user "SELECT count() FROM otel_logs")"
-check "alert user cannot write telemetry"   "Code: 497" "$(alert_user "INSERT INTO otel_logs (Body) SELECT 'x'")"
-check "alert user cannot drop telemetry"    "Code: 497" "$(alert_user "DROP TABLE otel_logs")"
-check "alert user cannot drop its own table" "Code: 497" "$(alert_user "DROP TABLE alert_events")"
+wait_alert "resolution incident fired first" "$resolve_rule" fired ""
+wait_pg "silenced rule has no notification" "SELECT (count(*) > 0)::int FROM alert_states s JOIN rules r ON r.id=s.rule_id WHERE r.name='$silence_rule' AND s.status='firing' AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.rule_id=s.rule_id)"
+wait_alert "per-series rule fired" "$series_rule" fired ""
+wait_pg "series key and state stored" "SELECT (count(*) > 0)::int FROM alert_states s JOIN rules r ON r.id=s.rule_id WHERE r.name='$series_rule' AND s.labels->>'service'='$run' AND s.status='firing'"
+wait_alert "histogram quantile alert fired" "$hist_rule" fired ""
+wait_alert "failed webhook attempt recorded" "$retry_rule" delivery failed
+wait_pg "failed notification stays pending" "SELECT (count(*) > 0)::int FROM outbox o JOIN alert_events e ON e.id=o.event_id WHERE e.rule_name='$retry_rule' AND o.status='pending' AND o.attempts >= 1"
+docker compose restart alerts >/dev/null
+wait_pg "pending notification survives restart" "SELECT (count(*) > 0)::int FROM outbox o JOIN alert_events e ON e.id=o.event_id WHERE e.rule_name='$retry_rule' AND o.status='pending'"
+sleep 61
+wait_alert "incident resolves after window clears" "$resolve_rule" resolved ""
+check "api lists alert events" 1 "$(get "/alerts?rule=smoke-delivered&since_minutes=5" | python3 -c 'import json,sys; print(int(len(json.load(sys.stdin)) > 0))')"
+check "api lists current alert state" 1 "$(get /alert-states | python3 -c 'import json,sys; print(int(any(r["rule"]==sys.argv[1] for r in json.load(sys.stdin))))' "$series_rule")"
+check "api lists durable outbox" 1 "$(get /outbox | python3 -c 'import json,sys; print(int(any(r["status"]=="pending" for r in json.load(sys.stdin))))')"
+check "alert user can read telemetry" ok "$(alert_user "SELECT count() FROM otel_logs")"
+check "alert user cannot write telemetry" "Code: 497" "$(alert_user "INSERT INTO otel_logs (Body) SELECT 'x'")"
+check "alert user cannot drop telemetry" "Code: 497" "$(alert_user "DROP TABLE otel_logs")"
+
+team=$(curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' -X POST "$api/teams" \
+  --data '{"name":"'"$run"'","services":["storefront"],"members":{"'"$TRACEMELT_DEX_USER_EMAIL"'":"viewer"}}')
+team_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$team")
+second_admin="smoke-admin-$run@example.com"
+check "second admin can be created" 200 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' -X PUT "$api/users/$second_admin" --data '{"role":"admin"}')"
+check "admin can assign viewer role" 200 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' -X PUT "$api/users/$TRACEMELT_DEX_USER_EMAIL" --data '{"role":"viewer"}')"
+check "viewer cannot mutate rules" 403 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' -X POST "$api/rules" --data '{}')"
+check "team scope denies another service" 403 "$(session_code "/logs?service=$run")"
+check "team scope allows assigned service" 200 "$(session_code "/logs?service=storefront")"
+pg "UPDATE users SET role='admin' WHERE email='$TRACEMELT_DEX_USER_EMAIL'; DELETE FROM users WHERE email='$second_admin'" >/dev/null
+check "team can be deleted" 204 "$(curl -s -o /dev/null -w '%{http_code}' -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -X DELETE "$api/teams/$team_id")"
+check "service account rotation is audited" 1 "$(get /audit | python3 -c 'import json,sys; print(int(any(r["action"]=="rotate" and r["resource_id"]==sys.argv[1] for r in json.load(sys.stdin))))' "$account_id")"
+check "team creation is audited" 1 "$(get /audit | python3 -c 'import json,sys; print(int(any(r["action"]=="create" and r["resource_id"]==sys.argv[1] for r in json.load(sys.stdin))))' "$team_id")"
 
 check "OIDC sign out redirects"            302 "$(curl -s -o /dev/null -w '%{http_code}' -m 10 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -c "$oidc_jar" "$ui/oauth2/sign_out")"
 check "signed out session is rejected"     401 "$(session_code /traces)"

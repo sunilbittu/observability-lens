@@ -1,0 +1,117 @@
+# Initial alert rules imported by db-init only when the rules table is empty.
+# After bootstrap, manage rules through the UI or /api/rules; editing this file has no effect.
+# Reference and limitations: docs/alerting/rules.md
+#
+# The rules below match the demo workload (docker compose --profile demo) and send to its
+# webhook receiver. Replace them with your own before the first database initialization.
+
+[[rule]]
+name = "payments-failed-spans"
+signal = "error_spans"
+service = "payments"
+comparator = ">"
+threshold = 5
+window_seconds = 60
+cooldown_seconds = 300
+webhook_url = "http://webhook-sink:8080/alerts"
+
+[[rule]]
+name = "checkout-failure-logs"
+signal = "log_count"
+service = "storefront"
+search = "checkout failed"
+severity = "ERROR"
+comparator = ">"
+threshold = 5
+window_seconds = 60
+cooldown_seconds = 300
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# metric_avg averages every data point in the window. Always set service: without it the
+# average runs across the whole fleet and one overloaded service is hidden by the others.
+[[rule]]
+name = "payments-queue-depth"
+signal = "metric_avg"
+metric = "queue.depth"
+service = "payments"
+comparator = ">"
+threshold = 20
+window_seconds = 60
+cooldown_seconds = 300
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# --- the platform watching itself -------------------------------------------------
+# These use metrics the collector reports about itself and scrapes from ClickHouse.
+
+# Batches are waiting on disk because ClickHouse is slow or down. Data is dropped after
+# 10 minutes of failed retries, so this is the warning that loss is approaching.
+[[rule]]
+name = "collector-export-queue-backlog"
+signal = "metric_avg"
+metric = "otelcol_exporter_queue_size"
+service = "otelcol-contrib"
+comparator = ">"
+threshold = 50
+window_seconds = 120
+cooldown_seconds = 600
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# More than 80% of the data path is used. The signal averages used and total bytes
+# independently over the window, then divides them; it does not alert per mount point.
+[[rule]]
+name = "clickhouse-disk-low"
+signal = "metric_percentage"
+metric = "ClickHouseAsyncMetrics_FilesystemMainPathUsedBytes"
+denominator_metric = "ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes"
+service = "tracemelt-clickhouse"
+comparator = ">"
+threshold = 80
+window_seconds = 300
+cooldown_seconds = 3600
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# Many parts in one partition means merges are not keeping up with inserts.
+[[rule]]
+name = "clickhouse-too-many-parts"
+signal = "metric_avg"
+metric = "ClickHouseAsyncMetrics_MaxPartCountForPartition"
+service = "tracemelt-clickhouse"
+comparator = ">"
+threshold = 150
+window_seconds = 300
+cooldown_seconds = 3600
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# Used by scripts/smoke.sh to prove a rule fires and its webhook is delivered.
+[[rule]]
+name = "smoke-delivered"
+signal = "log_count"
+search = "tracemelt-smoke-alert"
+comparator = ">"
+threshold = 0
+window_seconds = 60
+cooldown_seconds = 0
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# Used by scripts/smoke.sh to prove percentage math and firing with real gauge rows.
+[[rule]]
+name = "smoke-disk-percentage"
+signal = "metric_percentage"
+metric = "smoke.disk.used"
+denominator_metric = "smoke.disk.total"
+comparator = ">"
+threshold = 80
+window_seconds = 60
+cooldown_seconds = 0
+webhook_url = "http://webhook-sink:8080/alerts"
+
+# Used by scripts/smoke.sh to prove the cloud metadata address is refused.
+[[rule]]
+name = "smoke-blocked"
+signal = "log_count"
+search = "tracemelt-smoke-alert"
+comparator = ">"
+threshold = 0
+window_seconds = 60
+cooldown_seconds = 0
+webhook_url = "http://169.254.169.254/latest/meta-data/"

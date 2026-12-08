@@ -42,6 +42,23 @@ jobs:
       - run: python -m pytest -q
         working-directory: api
 
+  helm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint and render chart
+        run: |
+          helm lint deploy/helm/tracemelt \
+            --set bootstrapAdminEmail=admin@example.com \
+            --set oidc.issuerUrl=https://id.example.com \
+            --set oidc.redirectUrl=https://tracemelt.example.com/oauth2/callback
+          helm template tracemelt deploy/helm/tracemelt \
+            --set bootstrapAdminEmail=admin@example.com \
+            --set oidc.issuerUrl=https://id.example.com \
+            --set oidc.redirectUrl=https://tracemelt.example.com/oauth2/callback >/dev/null
+
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 10

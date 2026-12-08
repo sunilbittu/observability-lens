@@ -35,6 +35,8 @@ nav:
       - Ingest TLS, credentials and rate limits: operations/ingest-security.md
       - OIDC for the UI and API: operations/oidc.md
       - Back up and restore: operations/backup-and-restore.md
+      - Kubernetes with Helm: operations/kubernetes.md
+      - Upgrades: operations/upgrades.md
   - Reference:
       - Query API: api/query-api.md
       - Configuration: reference/configuration.md
@@ -46,3 +48,4 @@ nav:
       - "ADR 0003: ClickHouse outage monitor": project/adr/0003-clickhouse-outage-monitor.md
       - "ADR 0004: ingest edge": project/adr/0004-ingest-edge.md
       - "ADR 0005: OIDC at the UI edge": project/adr/0005-oidc-proxy.md
+      - "ADR 0006: Postgres application state": project/adr/0006-postgres-application-state.md

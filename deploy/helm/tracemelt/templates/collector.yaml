@@ -1,0 +1,111 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-schema-init
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsUser: 10001, runAsNonRoot: true }
+      containers:
+        - name: schema-init
+          image: {{ .Values.images.schemaInit }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - { name: TRACEMELT_CLICKHOUSE_DB, value: otel }
+            - { name: TRACEMELT_CLICKHOUSE_USER, value: tracemelt }
+            - name: TRACEMELT_CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-admin-password } }
+            - { name: TRACEMELT_RETENTION, value: {{ .Values.retention | quote }} }
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol/config.yaml, subPath: schema-init.yaml }
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-config }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-collector-queue
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.collector.storageClass }}
+  storageClassName: {{ .Values.collector.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.collector.queueStorage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: otlp-grpc, port: 4317 }
+    - { name: otlp-http, port: 4318 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext: { runAsUser: 10001, runAsNonRoot: true, fsGroup: 10001 }
+      containers:
+        - name: collector
+          image: {{ .Values.images.collector }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          env:
+            - name: TRACEMELT_INGEST_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: ingest-token } }
+            - { name: TRACEMELT_CLICKHOUSE_DB, value: otel }
+            - { name: TRACEMELT_CLICKHOUSE_USER, value: tracemelt_writer }
+            - name: TRACEMELT_CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-writer-password } }
+            - { name: GOMEMLIMIT, value: 400MiB }
+          ports:
+            - { containerPort: 4317 }
+            - { containerPort: 4318 }
+            - { containerPort: 13133 }
+          readinessProbe:
+            httpGet: { path: /, port: 13133 }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol/config.yaml, subPath: collector.yaml }
+            - { name: queue, mountPath: /var/lib/otelcol/queue }
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-config }
+        - name: queue
+          persistentVolumeClaim: { claimName: {{ .Release.Name }}-collector-queue }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}

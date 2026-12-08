@@ -61,6 +61,18 @@ The old `TRACEMELT_API_TOKEN` is rejected externally. `POST` and `DELETE
 /api/session` return HTTP 410 because sessions belong to oauth2-proxy. Public
 endpoints are `GET /api/health` and `GET /api/auth-mode`.
 
+## Roles and teams
+
+The local Dex email is bootstrapped as the first admin. Admins assign `viewer`,
+`operator` or `admin` in **Settings**. Operators manage alert rules, silences and
+delivery inspection; admins also manage identities, teams and service accounts.
+
+Team membership optionally limits a viewer or operator to exact service names.
+An admin is unrestricted. The first login for another OIDC identity creates a
+user with `TRACEMELT_OIDC_DEFAULT_ROLE`, default `viewer`; change that role in
+Settings to grant more access. Role and team changes are audited and apply on
+the next request without changing the OIDC session.
+
 ## External OIDC provider
 
 Override settings in `.env` for the provider and public tracemelt URL. Example:
@@ -91,13 +103,13 @@ provider has been verified in this repository yet.
 
 ## Limitations
 
-- Every authenticated user is a viewer. There are no roles, teams, service
-  accounts or audit log; those are Phase 2 work.
 - The API must never be published directly: identity requires both the verified
   email and the secret proxy-authentication header.
+- Team service lists contain exact names; they are not general label policies.
 - Local Dex is development infrastructure, not a user-management product. Its
-  SQLite signing keys and state are not included in ClickHouse backups.
-- There is no back-channel logout or group synchronization.
+  SQLite signing keys and state are not included in the database backup set.
+- External provider compatibility, back-channel logout and automatic group
+  synchronization remain unimplemented or unverified.
 
 ## Related
 

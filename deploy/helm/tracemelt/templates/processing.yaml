@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest-auth
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: ingest-auth
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - port: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-auth
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ingest-auth
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ingest-auth
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext: { runAsUser: 10001, runAsNonRoot: true }
+      containers:
+        - name: ingest-auth
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python", "-m", "app.ingest_auth"]
+          env: {{- include "tracemelt.postgresEnv" . | nindent 12 }}
+          ports: [{ containerPort: 8001 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 8001 }
+            periodSeconds: 5
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alerts
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alerts
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alerts
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext: { runAsUser: 10001, runAsNonRoot: true }
+      containers:
+        - name: alerts
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python", "-m", "app.alerts"]
+          env:
+            {{- include "tracemelt.postgresEnv" . | nindent 12 }}
+            {{- include "tracemelt.clickhouseEnv" . | nindent 12 }}
+            - { name: TRACEMELT_CLICKHOUSE_ALERT_USER, value: tracemelt_alert }
+            - name: TRACEMELT_CLICKHOUSE_ALERT_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-alert-password } }
+            - { name: TRACEMELT_ALERT_INTERVAL_SECONDS, value: "30" }
+            - { name: TRACEMELT_WEBHOOK_ALLOWED_HOSTS, value: {{ .Values.webhooks.allowedHosts | quote }} }
+            - { name: TRACEMELT_WEBHOOK_PRIVATE_HOSTS, value: {{ .Values.webhooks.privateHosts | quote }} }
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-health-monitor
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.healthMonitor.storageClass }}
+  storageClassName: {{ .Values.healthMonitor.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.healthMonitor.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-monitor
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: health-monitor
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: health-monitor
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext: { runAsUser: 10001, runAsNonRoot: true, fsGroup: 10001 }
+      containers:
+        - name: health-monitor
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python", "-m", "app.health_monitor"]
+          env:
+            {{- include "tracemelt.clickhouseEnv" . | nindent 12 }}
+            - { name: TRACEMELT_CLICKHOUSE_ALERT_USER, value: tracemelt_alert }
+            - name: TRACEMELT_CLICKHOUSE_ALERT_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-alert-password } }
+            - { name: TRACEMELT_HEALTH_CHECK_INTERVAL_SECONDS, value: "10" }
+            - { name: TRACEMELT_CLICKHOUSE_OUTAGE_FAILURES, value: "3" }
+            - { name: TRACEMELT_CLICKHOUSE_OUTAGE_COOLDOWN_SECONDS, value: "3600" }
+            - { name: TRACEMELT_CLICKHOUSE_OUTAGE_WEBHOOK_URL, value: {{ .Values.webhooks.outageUrl | quote }} }
+            - { name: TRACEMELT_WEBHOOK_ALLOWED_HOSTS, value: {{ .Values.webhooks.allowedHosts | quote }} }
+            - { name: TRACEMELT_WEBHOOK_PRIVATE_HOSTS, value: {{ .Values.webhooks.privateHosts | quote }} }
+            - { name: TRACEMELT_HEALTH_MONITOR_STATE, value: /var/lib/tracemelt/health-monitor.db }
+          volumeMounts:
+            - { name: state, mountPath: /var/lib/tracemelt }
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+      volumes:
+        - name: state
+          persistentVolumeClaim: { claimName: {{ .Release.Name }}-health-monitor }

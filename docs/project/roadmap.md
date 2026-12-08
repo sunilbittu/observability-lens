@@ -26,7 +26,7 @@ State: in progress.
 ## Phase 0: verify the quickstart
 
 State: done on 2026-11-27, with alerting limited as described in
-[alert limitations](../alerting/rules.md#limitations). Ingest is verified: the collector accepts authenticated
+[alert limitations](../alerting/rules.md#remaining-limitations). Ingest is verified: the collector accepts authenticated
 OTLP and writes traces, logs, events and metrics to ClickHouse, the query API
 reads them back, and the web UI shows them, including the trace waterfall and
 the jump from a log record to its trace. A demo workload exists. An alert
@@ -61,12 +61,20 @@ alerts, backup and restore, PII redaction defaults, fail-open SDK defaults.
 
 ## Phase 2: production shape
 
-State: planned.
+State: done on 2026-12-08.
 
-Scope: Postgres for rules, state, outbox and audit; OIDC and RBAC; separate
-ClickHouse users; alert resolution, silences, dedup and durable notification
-retries; histogram averages and real percentiles; per-series alerting; a Helm
-chart; upgrade documentation.
+Delivered: versioned Postgres migrations for rules, per-series state, outbox,
+silences, users, teams, service accounts and audit; OIDC with
+viewer/operator/admin roles and team service scopes; separate ClickHouse admin,
+writer, reader and alert-reader users; alert resolution, dedup and durable
+notification retries; histogram averages and bucket-interpolated percentiles;
+per-series alerting; a Helm chart; matched backup/restore and upgrade docs.
+
+Acceptance: 110 stack smoke checks, 170 API tests, 59 SDK tests, strict docs and
+Helm lint/render passed. A matched ClickHouse/Postgres backup restored into
+scratch databases. A 60-second outage and collector restart preserved all 40
+records without duplicates; the independent monitor delivered once. Desktop and
+mobile browser checks covered histogram and administration views.
 
 ## Phase 3: scale and enterprise
 

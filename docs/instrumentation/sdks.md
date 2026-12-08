@@ -118,7 +118,7 @@ Each can also be passed to `init()`: `endpoint`, `token`, `serviceName` or
 |---|---|
 | `count(name, value=1, attributes)` | A counter, in `otel_metrics_sum`. Negative values are ignored. |
 | `gauge(name, value, attributes)` | A gauge, in `otel_metrics_gauge`. Chartable in the UI. |
-| `timing(name, milliseconds, attributes)` | A histogram, in `otel_metrics_histogram`. Stored, not chartable yet. |
+| `timing(name, milliseconds, attributes)` | A histogram, in `otel_metrics_histogram`. Charted as average or bucket-estimated percentiles. |
 | `event(name, attributes)` | A log record tagged as an event, plus the counters described below. |
 
 No instrument has to be declared first. Names must start with a letter and

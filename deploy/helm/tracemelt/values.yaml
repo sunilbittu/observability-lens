@@ -1,0 +1,62 @@
+existingSecret: tracemelt-secrets
+tlsSecret: tracemelt-tls
+bootstrapAdminEmail: ""
+replicaCount: 1
+
+images:
+  api: tracemelt/api:dev
+  collector: otel/opentelemetry-collector-contrib:0.166.0
+  schemaInit: tracemelt/schema-init:0.166.0
+  clickhouse: clickhouse/clickhouse-server:26.8.48.11
+  postgres: postgres:17.6-alpine
+  edge: nginx:1.29.0-alpine
+  oauth2Proxy: quay.io/oauth2-proxy/oauth2-proxy:v7.13.0
+  pullPolicy: IfNotPresent
+
+oidc:
+  issuerUrl: ""
+  redirectUrl: ""
+  clientId: tracemelt
+  emailDomains: "*"
+  whitelistDomains: ""
+  skipDiscovery: false
+  defaultRole: viewer
+  caSecret: ""
+
+webhooks:
+  allowedHosts: ""
+  privateHosts: ""
+  outageUrl: ""
+
+retention: 72h
+ingest:
+  ratePerMinute: 300
+  rateBurst: 50
+  bootstrapCredentials: true
+
+postgres:
+  storage: 20Gi
+  storageClass: ""
+clickhouse:
+  storage: 100Gi
+  storageClass: ""
+collector:
+  queueStorage: 20Gi
+  storageClass: ""
+healthMonitor:
+  storage: 1Gi
+  storageClass: ""
+
+service:
+  type: ClusterIP
+  annotations: {}
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

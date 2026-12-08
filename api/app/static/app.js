@@ -18,6 +18,7 @@ let ticker = null;     // "updated Ns ago" clock
 let token = 0;         // bumps on every navigation so late responses are dropped
 let serviceOrder = []; // fixed colour order: a service keeps its colour for the session
 let authMode = "token";
+let me = { role: "viewer", teams: [] };
 
 // ---------- DOM helpers ----------
 
@@ -119,15 +120,19 @@ async function primeServices() {
 
 class SignedOut extends Error {}
 
-async function api(path) {
-  const res = await fetch("/api" + path, { headers: { Accept: "application/json" } });
+async function api(path, method = "GET", body = undefined) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch("/api" + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  });
   if (res.status === 401) throw new SignedOut();
   if (!res.ok) {
     let detail = res.statusText;
     try { detail = (await res.json()).detail || detail; } catch { /* keep status text */ }
     throw new Error(typeof detail === "string" ? detail : "request rejected");
   }
-  return res.json();
+  return res.status === 204 ? null : res.json();
 }
 
 const qs = (o) => {
@@ -511,31 +516,129 @@ function events(params) {
 
 // ---------- alerts ----------
 
+function alertEventTable(rows) {
+  const what = { delivered: "Webhook delivered", failed: "Webhook failed, retry scheduled", blocked: "Webhook blocked" };
+  return h("div", { class: "scroll" }, h("table", { class: "table" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Rule"), h("th", {}, "Series"), h("th", {}, "What happened"), h("th", {}, "Detail"))),
+    h("tbody", {}, rows.map((r) => {
+      const bad = r.outcome === "failed" || r.outcome === "blocked";
+      return h("tr", {},
+        h("td", { class: "mono dim" }, dayClock(r.timestamp)),
+        h("td", { class: "mono" }, r.rule),
+        h("td", { class: "mono dim" }, r.series_key === "{}" ? "all" : r.series_key),
+        h("td", {}, r.kind === "fired" ? h("span", { class: "failed" }, mark("fail"), "Fired")
+          : r.kind === "resolved" ? h("span", { class: "sev INFO" }, "Resolved")
+          : bad ? h("span", { class: "sev WARN" }, mark("warn"), what[r.outcome])
+          : h("span", { class: "dim" }, what[r.outcome] || r.outcome || r.kind)),
+        h("td", { class: "body" }, r.detail));
+    }))));
+}
+
+async function manageAlerts(box) {
+  const [rules, silences, deliveries] = await Promise.all([
+    api("/rules"), api("/silences"), api("/outbox"),
+  ]);
+  const error = h("p", { class: "notice err", role: "alert" });
+  const editor = h("textarea", { class: "editor", rows: 16, spellcheck: "false", "aria-label": "Rule JSON" });
+  const editing = { id: null };
+  const form = h("form", {}, editor,
+    h("div", { class: "tools" },
+      h("button", { type: "submit" }, "Save rule"),
+      h("button", { type: "button", class: "quiet", onclick: () => { editing.id = null; editor.value = ""; details.open = false; } }, "Cancel")),
+    error);
+  const details = h("details", { class: "panel" }, h("summary", {}, "Create or edit a rule"), form);
+  const defaultRule = {
+    name: "service-errors", signal: "error_spans", service: "payments", comparator: ">", threshold: 5,
+    window_seconds: 60, cooldown_seconds: 300, for_seconds: 0, group_by: ["service"],
+    webhook_url: "http://webhook-sink:8080/alerts",
+  };
+  editor.value = JSON.stringify(defaultRule, null, 2);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    try {
+      const config = JSON.parse(editor.value);
+      await api(editing.id ? `/rules/${editing.id}` : "/rules", editing.id ? "PUT" : "POST", config);
+      route();
+    } catch (err) { error.textContent = err.message; }
+  });
+
+  const silenceRule = h("select", { "aria-label": "Rule to silence" },
+    h("option", { value: "" }, "All rules"), rules.map((r) => h("option", { value: r.id }, r.name)));
+  const silenceSeries = h("input", { placeholder: "Series key (optional)", "aria-label": "Series key" });
+  const silenceService = h("input", { placeholder: "Service (optional)", "aria-label": "Service to silence" });
+  const silenceEnd = h("input", { type: "datetime-local", required: true, "aria-label": "Silence end" });
+  const start = new Date(Date.now() + 3600000);
+  start.setSeconds(0, 0);
+  silenceEnd.value = new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const silenceComment = h("input", { placeholder: "Reason", required: true, "aria-label": "Silence reason" });
+  const silenceForm = h("form", { class: "tools", onsubmit: async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    try {
+      await api("/silences", "POST", {
+        rule_id: silenceRule.value || null, series_key: silenceSeries.value || null,
+        service: silenceService.value || null, starts_at: new Date().toISOString(),
+        ends_at: new Date(silenceEnd.value).toISOString(), comment: silenceComment.value,
+      });
+      route();
+    } catch (err) { error.textContent = err.message; }
+  } }, silenceRule, silenceSeries, silenceService, silenceEnd, silenceComment, h("button", { type: "submit" }, "Silence"));
+
+  fill(box,
+    h("h2", {}, "Rules"),
+    h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Signal"), h("th", {}, "Grouping"), h("th", {}, "State"), h("th", {}, "Actions"))),
+      h("tbody", {}, rules.map((r) => h("tr", {},
+        h("td", { class: "mono" }, r.name), h("td", {}, r.config.signal),
+        h("td", { class: "mono dim" }, (r.config.group_by || []).join(", ") || "one aggregate"),
+        h("td", {}, r.enabled ? "enabled" : "disabled"),
+        h("td", { class: "act" },
+          h("button", { class: "quiet", onclick: () => { editing.id = r.id; editor.value = JSON.stringify(r.config, null, 2); details.open = true; details.scrollIntoView(); } }, "Edit"),
+          h("button", { class: "quiet", onclick: async () => { await api(`/rules/${r.id}`, "PATCH", { enabled: !r.enabled }); route(); } }, r.enabled ? "Disable" : "Enable"),
+          h("button", { class: "quiet", onclick: async () => { if (confirm(`Delete ${r.name}?`)) { await api(`/rules/${r.id}`, "DELETE"); route(); } } }, "Delete"))))))),
+    details,
+    h("h2", {}, "Silences"), silenceForm,
+    silences.length ? h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Rule"), h("th", {}, "Ends"), h("th", {}, "Reason"), h("th", {}, ""))),
+      h("tbody", {}, silences.map((s) => h("tr", {},
+        h("td", {}, s.rule || "All rules"), h("td", {}, dayClock(s.ends_at)), h("td", {}, s.comment),
+        h("td", { class: "act" }, h("button", { class: "quiet", onclick: async () => { await api(`/silences/${s.id}`, "DELETE"); route(); } }, "Delete")))))))
+      : empty("No silences."),
+    h("h2", {}, "Notification outbox"),
+    h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Created"), h("th", {}, "Destination"), h("th", {}, "Status"), h("th", {}, "Attempts"), h("th", {}, "Last error"))),
+      h("tbody", {}, deliveries.map((d) => h("tr", {},
+        h("td", { class: "mono dim" }, dayClock(d.created_at)), h("td", { class: "body" }, d.destination),
+        h("td", {}, d.status), h("td", { class: "num" }, d.attempts), h("td", { class: "body" }, d.last_error)))))));
+}
+
 function alerts() {
   const sub = h("p", { class: "sub" });
+  const management = h("div");
+  const states = h("div");
   const body = h("div");
-  fill(view, h("h1", { class: "lede wide" }, "Alerts"), sub, body);
-  const what = { delivered: "Webhook delivered", failed: "Webhook failed", blocked: "Webhook blocked" };
+  fill(view, h("h1", { class: "lede wide" }, "Alerts"), sub, states, body, management);
+  if (me.role === "operator" || me.role === "admin") {
+    manageAlerts(management).catch((err) => fill(management, h("p", { class: "notice err" }, err.message)));
+  }
 
   let touch = null;
   live(async (first, current) => {
-    const rows = await api(`/alerts?${qs({ since_minutes: range, limit: 200 })}`);
+    const [rows, currentStates] = await Promise.all([
+      api(`/alerts?${qs({ since_minutes: range, limit: 200 })}`), api("/alert-states"),
+    ]);
     if (!current()) return;
-    const fired = rows.filter((r) => r.kind === "fired").length;
-    fill(sub, rows.length ? `${plural(fired, "firing")} in the last ${rangeWords()}. Rules are edited in deploy/alerts/rules.toml.` : "");
+    const firing = currentStates.filter((r) => r.status === "firing").length;
+    fill(sub, `${plural(firing, "active incident")}. Rules and notification state are stored in Postgres.`);
     if (rows.length) touch = freshness(sub);
-    fill(body, rows.length ? h("div", { class: "scroll" }, h("table", { class: "table" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Rule"), h("th", {}, "What happened"), h("th", {}, "Detail"))),
-      h("tbody", {}, rows.map((r) => {
-        const bad = r.outcome === "failed" || r.outcome === "blocked";
-        return h("tr", {},
-          h("td", { class: "mono dim" }, dayClock(r.timestamp)),
-          h("td", { class: "mono" }, r.rule),
-          h("td", {}, r.kind === "fired" ? h("span", { class: "failed" }, mark("fail"), "Fired")
-            : bad ? h("span", { class: "sev WARN" }, mark("warn"), what[r.outcome]) : h("span", { class: "dim" }, what[r.outcome] || r.outcome)),
-          h("td", { class: "body" }, r.kind === "fired" ? r.detail.replace(`${r.rule}: `, "") : r.detail));
-      }))))
-      : empty(`No alerts fired in the last ${rangeWords()}.`));
+    fill(states, h("h2", {}, "Current state"), currentStates.length ? h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Rule"), h("th", {}, "Series"), h("th", {}, "Status"), h("th", {}, "Value"), h("th", {}, "Last evaluated"))),
+      h("tbody", {}, currentStates.map((s) => h("tr", {},
+        h("td", { class: "mono" }, s.rule), h("td", { class: "mono dim" }, s.series_key === "{}" ? "all" : s.series_key),
+        h("td", { class: s.status === "firing" ? "failed" : "dim" }, s.status), h("td", { class: "num" }, num(s.value)),
+        h("td", { class: "mono dim" }, dayClock(s.last_evaluated_at))))))) : empty("No rule series evaluated yet."));
+    fill(body, h("h2", {}, "History"), rows.length ? alertEventTable(rows) : empty(`No alert history in the last ${rangeWords()}.`));
     if (!first && touch) touch();
   });
 }
@@ -554,18 +657,18 @@ function niceTicks(lo, hi, n = 4) {
   return ticks;
 }
 
-function drawChart(box, name, rows, showTable, stepSeconds) {
+function drawChart(box, name, rows, showTable, stepSeconds, field = "avg") {
   const byService = new Map();
   for (const r of rows) {
     if (!byService.has(r.service)) byService.set(r.service, []);
-    byService.get(r.service).push({ t: parseTime(r.bucket).getTime(), v: r.avg, min: r.min, max: r.max });
+    byService.get(r.service).push({ t: parseTime(r.bucket).getTime(), v: r[field], min: r.min, max: r.max });
   }
   const series = [...byService.entries()].sort(([a], [b]) => a.localeCompare(b));
   const W = Math.max(box.clientWidth - 36, 320), H = 300;
   const m = { l: 52, r: 14, t: 10, b: 26 };
   const ts = rows.map((r) => parseTime(r.bucket).getTime());
   const t0 = Math.min(...ts), t1 = Math.max(...ts) === t0 ? t0 + 60000 : Math.max(...ts);
-  const ticks = niceTicks(Math.min(...rows.map((r) => r.avg)), Math.max(...rows.map((r) => r.avg)));
+  const ticks = niceTicks(Math.min(...rows.map((r) => r[field])), Math.max(...rows.map((r) => r[field])));
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
   // Direct end labels only when there are few series and their ends are clear of each other.
   // Converging ends are never nudged apart: the legend and the tooltip carry identity instead.
@@ -576,7 +679,7 @@ function drawChart(box, name, rows, showTable, stepSeconds) {
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
   const y = (v) => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
 
-  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${name}, average per service over time. Use the arrow keys to read values.` });
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${name}, ${field} per service over time. Use the arrow keys to read values.` });
   for (const v of ticks) {
     svg.append(s("line", { class: "grid", x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }),
       s("text", { class: "axis", x: m.l - 10, y: y(v), "text-anchor": "end", "dominant-baseline": "central" }, v.toFixed(places)));
@@ -646,19 +749,24 @@ function drawChart(box, name, rows, showTable, stepSeconds) {
     if (e.key === "Escape") svg.blur();
   });
 
+  const histogram = rows[0] && "p50" in rows[0];
+  const columns = histogram ? ["avg", "p50", "p90", "p95", "p99", "count"] : ["avg", "min", "max"];
   const table = h("div", { class: "scroll" }, h("table", { class: "table" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Service"), h("th", { class: "num" }, "Avg"), h("th", { class: "num" }, "Min"), h("th", { class: "num" }, "Max"))),
+    h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Service"),
+      columns.map((column) => h("th", { class: "num" }, column === "count" ? "Count" : column.toUpperCase())))),
     h("tbody", {}, rows.slice().reverse().slice(0, 300).map((r) => h("tr", {},
       h("td", { class: "mono dim" }, dayClock(r.bucket)), h("td", {}, svc(r.service)),
-      h("td", { class: "num" }, num(r.avg)), h("td", { class: "num" }, num(r.min)), h("td", { class: "num" }, num(r.max)))))));
+      columns.map((column) => h("td", { class: "num" }, column === "count" ? count(r[column]) : num(r[column]))))))));
 
   return showTable ? [table] : [svg, tip];
 }
 
 function metrics(params) {
   let selected = params.get("name") || "";
+  let statistic = params.get("stat") || "avg";
   let asTable = false;
   let lastRows = null;
+  let metricTypes = {};
   const sub = h("p", { class: "sub" });
   const names = h("div", { class: "names" });
   const chart = h("div", { class: "chart" });
@@ -667,12 +775,19 @@ function metrics(params) {
   const step = () => Math.max(10, Math.round((range * 60) / 120 / 10) * 10);
   const paint = () => {
     if (!lastRows) return;
+    const histogram = metricTypes[selected] === "histogram";
+    if (!histogram) statistic = "avg";
     const toggle = h("button", { class: "quiet", type: "button", "aria-pressed": String(asTable),
       onclick: () => { asTable = !asTable; paint(); } }, asTable ? "Show chart" : "Show as table");
     const services = [...new Set(lastRows.map((r) => r.service))].sort();
-    fill(chart, h("h3", {}, selected),
-      h("p", { class: "unit" }, `Average per service, ${step()} second buckets.`),
-      ...(lastRows.length ? drawChart(chart, selected, lastRows, asTable, step()) : [empty("No data points in this window.")]),
+    const statistics = histogram ? h("div", { class: "tools", role: "group", "aria-label": "Histogram statistic" },
+      ["avg", "p50", "p90", "p95", "p99"].map((value) => h("button", {
+        type: "button", class: "quiet", "aria-pressed": String(value === statistic),
+        onclick: () => { statistic = value; paint(); },
+      }, value === "avg" ? "Average" : value.toUpperCase()))) : null;
+    fill(chart, h("h3", {}, selected), statistics,
+      h("p", { class: "unit" }, `${histogram ? statistic.toUpperCase() : "Average"} per service, ${step()} second buckets.`),
+      ...(lastRows.length ? drawChart(chart, selected, lastRows, asTable, step(), statistic) : [empty("No data points in this window.")]),
       h("div", { class: "chart-foot" }, h("div", { class: "legend" }, services.length > 1 && !asTable ? services.map(lineKey) : null), lastRows.length ? toggle : null));
   };
   let resize = null;
@@ -684,23 +799,129 @@ function metrics(params) {
     await primeServices().catch(() => []);
     const list = await api(`/metrics?${qs({ since_minutes: range })}`);
     if (!current()) return;
-    const gauges = list.filter((mt) => mt.chartable).map((mt) => mt.name).sort();
-    const sums = list.filter((mt) => !mt.chartable).map((mt) => mt.name).sort();
-    if (!gauges.includes(selected)) selected = gauges[0] || "";
-    fill(names, 
-      gauges.map((n) => h("button", { type: "button", "aria-pressed": String(n === selected), onclick: () => go("metrics", { name: n }) }, n)),
-      sums.length ? [h("p", {}, "Stored, not chartable yet"), sums.map((n) => h("span", {}, n))] : null);
+    metricTypes = Object.fromEntries(list.map((metric) => [metric.name, metric.type]));
+    const chartable = list.filter((metric) => metric.chartable).map((metric) => metric.name).sort();
+    const sums = list.filter((metric) => !metric.chartable).map((metric) => metric.name).sort();
+    if (!chartable.includes(selected)) selected = chartable[0] || "";
+    fill(names,
+      chartable.map((name) => h("button", { type: "button", title: metricTypes[name], "aria-pressed": String(name === selected),
+        onclick: () => go("metrics", { name }) }, name)),
+      sums.length ? [h("p", {}, "Counters stored, not chartable yet"), sums.map((name) => h("span", {}, name))] : null);
     if (!selected) {
       fill(sub, "");
-      fill(chart, empty(`No gauge metrics in the last ${rangeWords()}.`));
+      fill(chart, empty(`No gauge or histogram metrics in the last ${rangeWords()}.`));
       return;
     }
-    lastRows = await api(`/metrics/gauge?${qs({ name: selected, since_minutes: range, step_seconds: step() })}`);
+    const kind = metricTypes[selected] === "histogram" ? "histogram" : "gauge";
+    lastRows = await api(`/metrics/${kind}?${qs({ name: selected, since_minutes: range, step_seconds: step() })}`);
     if (!current()) return;
-    fill(sub, `${plural(gauges.length, "gauge")} in the last ${rangeWords()}.`);
+    fill(sub, `${plural(chartable.length, "chartable metric")} in the last ${rangeWords()}.`);
     touch = freshness(sub);
-    if (first || !chart.querySelector(".tip:not([hidden])")) paint();   // do not redraw under the pointer
+    if (first || !chart.querySelector(".tip:not([hidden])")) paint();
   });
+}
+
+// ---------- administration ----------
+
+async function settings() {
+  if (me.role !== "admin") {
+    fill(view, h("p", { class: "notice err" }, "Admin role required."));
+    return;
+  }
+  fill(view, h("h1", { class: "lede wide" }, "Settings"), h("p", { class: "sub" }, `Signed in as ${me.email}.`), empty("Loading administration settings."));
+  const [users, teams, accounts, audit] = await Promise.all([
+    api("/users"), api("/teams"), api("/service-accounts"), api("/audit?limit=100"),
+  ]);
+  const error = h("p", { class: "notice err", role: "alert" });
+  const run = async (action) => {
+    error.textContent = "";
+    try { await action(); route(); } catch (err) { error.textContent = err.message; }
+  };
+
+  const email = h("input", { type: "email", required: true, placeholder: "user@example.com", "aria-label": "User email" });
+  const role = h("select", { "aria-label": "User role" },
+    ["viewer", "operator", "admin"].map((value) => h("option", { value }, value)));
+  const userForm = h("form", { class: "tools", onsubmit: (event) => {
+    event.preventDefault();
+    run(() => api(`/users/${encodeURIComponent(email.value)}`, "PUT", { role: role.value }));
+  } }, email, role, h("button", { type: "submit" }, "Set role"));
+
+  const teamEditor = h("textarea", { class: "editor", rows: 10, spellcheck: "false", "aria-label": "Team JSON" });
+  const editing = { id: null };
+  const teamDetails = h("details", { class: "panel" }, h("summary", {}, "Create or edit a team"));
+  const teamForm = h("form", {}, teamEditor, h("div", { class: "tools" }, h("button", { type: "submit" }, "Save team")));
+  teamDetails.append(teamForm);
+  teamEditor.value = JSON.stringify({ name: "payments", description: "", services: ["payments"], members: { "user@example.com": "operator" } }, null, 2);
+  teamForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    let body;
+    try { body = JSON.parse(teamEditor.value); } catch (err) { error.textContent = err.message; return; }
+    run(() => api(editing.id ? `/teams/${editing.id}` : "/teams", editing.id ? "PUT" : "POST", body));
+  });
+
+  const accountName = h("input", { required: true, placeholder: "service-name", "aria-label": "Service account name" });
+  const accountTeam = h("select", { "aria-label": "Service account team" },
+    h("option", { value: "" }, "No team"), teams.map((team) => h("option", { value: team.id }, team.name)));
+  const token = h("p", { class: "token", role: "status" });
+  const accountForm = h("form", { class: "tools", onsubmit: async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    try {
+      const account = await api("/service-accounts", "POST", { name: accountName.value, team_id: accountTeam.value || null });
+      token.textContent = `Copy this token now; it will not be shown again: ${account.token}`;
+      fill(view.querySelector(".accounts"), accountTable(accounts.concat([account]), token));
+    } catch (err) { error.textContent = err.message; }
+  } }, accountName, accountTeam, h("button", { type: "submit" }, "Create account"));
+
+  function accountTable(rows, tokenBox) {
+    return h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Team"), h("th", {}, "Status"), h("th", {}, "Last used"), h("th", {}, "Actions"))),
+      h("tbody", {}, rows.map((account) => h("tr", {},
+        h("td", { class: "mono" }, account.name), h("td", {}, account.team || account.team_id || "none"),
+        h("td", {}, account.enabled ? "enabled" : "disabled"),
+        h("td", { class: "mono dim" }, account.last_used_at ? dayClock(account.last_used_at) : "never"),
+        h("td", { class: "act" },
+          h("button", { class: "quiet", onclick: async () => {
+            error.textContent = "";
+            try {
+              const rotated = await api(`/service-accounts/${account.id}/rotate`, "POST");
+              tokenBox.textContent = `Copy this token now; it will not be shown again: ${rotated.token}`;
+            } catch (err) { error.textContent = err.message; }
+          } }, "Rotate"),
+          h("button", { class: "quiet", onclick: () => run(() => api(`/service-accounts/${account.id}`, "DELETE")) }, "Disable")))))));
+  }
+
+  fill(view,
+    h("h1", { class: "lede wide" }, "Settings"),
+    h("p", { class: "sub" }, `Signed in as ${me.email}. Role and credential changes are audited.`), error,
+    h("h2", {}, "Users and roles"), userForm,
+    h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Email"), h("th", {}, "Role"), h("th", {}, "Updated"))),
+      h("tbody", {}, users.map((user) => h("tr", {}, h("td", {}, user.email), h("td", {}, user.role), h("td", { class: "mono dim" }, dayClock(user.updated_at))))))),
+    h("h2", {}, "Teams"),
+    h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Services"), h("th", {}, "Members"), h("th", {}, "Actions"))),
+      h("tbody", {}, teams.map((team) => h("tr", {},
+        h("td", {}, team.name), h("td", { class: "mono dim" }, team.services.join(", ")),
+        h("td", {}, team.members.map((member) => `${member.email} (${member.role})`).join(", ")),
+        h("td", { class: "act" },
+          h("button", { class: "quiet", onclick: () => {
+            editing.id = team.id;
+            teamEditor.value = JSON.stringify({ name: team.name, description: team.description, services: team.services,
+              members: Object.fromEntries(team.members.map((member) => [member.email, member.role])) }, null, 2);
+            teamDetails.open = true;
+          } }, "Edit"),
+          h("button", { class: "quiet", onclick: () => run(() => api(`/teams/${team.id}`, "DELETE")) }, "Delete"))))))),
+    teamDetails,
+    h("h2", {}, "Service accounts"), accountForm, token,
+    h("div", { class: "accounts" }, accountTable(accounts, token)),
+    h("h2", {}, "Audit log"),
+    h("div", { class: "scroll" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Time"), h("th", {}, "Actor"), h("th", {}, "Action"), h("th", {}, "Resource"), h("th", {}, "Detail"))),
+      h("tbody", {}, audit.map((entry) => h("tr", {},
+        h("td", { class: "mono dim" }, dayClock(entry.created_at)), h("td", {}, entry.actor), h("td", {}, entry.action),
+        h("td", { class: "mono" }, `${entry.resource_type}/${entry.resource_id}`),
+        h("td", { class: "body" }, JSON.stringify(entry.detail))))))));
 }
 
 // ---------- sign in ----------
@@ -759,6 +980,7 @@ function route() {
   else if (name === "metrics") metrics(params);
   else if (name === "events") events(params);
   else if (name === "alerts") alerts();
+  else if (name === "settings") settings().catch((err) => fill(view, h("p", { class: "notice err" }, err.message)));
   else overview();
 }
 
@@ -767,7 +989,8 @@ async function start() {
     const res = await fetch("/api/auth-mode", { headers: { Accept: "application/json" } });
     if (!res.ok) throw new Error("auth mode unavailable");
     authMode = (await res.json()).oidc ? "oidc" : "token";
-    await api("/session");
+    me = await api("/session");
+    document.getElementById("settings-tab").hidden = me.role !== "admin";
   } catch (err) {
     return showSignIn(err instanceof SignedOut ? "" : "The API did not answer.");
   }

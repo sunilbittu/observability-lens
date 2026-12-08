@@ -72,6 +72,20 @@ print(added)
   [ "$added" = 1 ] && changed=1
 fi
 
+if ! grep -q '^TRACEMELT_CLICKHOUSE_WRITER_PASSWORD=' .env; then
+  printf 'TRACEMELT_CLICKHOUSE_WRITER_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+  changed=1
+fi
+
+if ! grep -q '^TRACEMELT_POSTGRES_PASSWORD=' .env; then
+  cat >> .env <<ENV
+TRACEMELT_POSTGRES_DB=tracemelt
+TRACEMELT_POSTGRES_USER=tracemelt
+TRACEMELT_POSTGRES_PASSWORD=$(openssl rand -hex 24)
+ENV
+  changed=1
+fi
+
 if ! grep -q '^TRACEMELT_OIDC_CLIENT_SECRET=' .env; then
   cat >> .env <<ENV
 TRACEMELT_OIDC_CLIENT_SECRET=$(openssl rand -hex 32)

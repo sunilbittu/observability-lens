@@ -44,6 +44,13 @@ def fake(monkeypatch):
     return client
 
 
+@pytest.fixture(autouse=True)
+def postgres(monkeypatch):
+    monkeypatch.setattr(main.db, "healthy", lambda: True)
+    monkeypatch.setattr(main.db, "rows", lambda *a, **k: [])
+    monkeypatch.setattr(main.identity, "for_email", lambda email: main.identity.Identity(email=email, role="admin"))
+
+
 @pytest.fixture
 def http():
     return TestClient(main.app)
@@ -142,7 +149,9 @@ def test_sign_in_sets_hardened_cookie_that_is_not_the_token(http):
 def test_session_cookie_grants_access_and_sign_out_revokes_it(http, fake):
     assert http.get("/api/session").status_code == 401
     http.post("/api/session", json={"token": "test-token"})
-    assert http.get("/api/session").json() == {"signed_in": True}
+    assert http.get("/api/session").json() == {
+        "signed_in": True, "email": "local-admin", "role": "admin", "teams": [],
+    }
     assert http.get("/api/traces").status_code == 200
     assert http.delete("/api/session").status_code == 204
     assert http.get("/api/traces").status_code == 401
@@ -209,3 +218,69 @@ def test_oidc_mode_disables_token_session_endpoints(http, monkeypatch):
     monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
     assert http.post("/api/session", json={"token": "test-token"}).status_code == 410
     assert http.delete("/api/session").status_code == 410
+
+
+# --- Phase 2 RBAC, team scopes, and histogram queries ------------------------
+
+OIDC_HEADERS = {"X-Tracemelt-Proxy-Auth": "proxy-secret", "X-Forwarded-Email": "dev@example.com"}
+
+
+def team_identity(monkeypatch, role="viewer", services=None):
+    teams = ({"id": "team-1", "name": "Payments", "role": role, "services": services or ["payments"]},)
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
+    monkeypatch.setenv("TRACEMELT_OIDC_PROXY_SECRET", "proxy-secret")
+    monkeypatch.setattr(main.identity, "for_email", lambda email: main.identity.Identity(email, role, teams))
+
+
+def test_team_scope_is_applied_to_clickhouse(http, fake, monkeypatch):
+    team_identity(monkeypatch)
+    assert http.get("/api/logs", headers=OIDC_HEADERS).status_code == 200
+    sql, parameters = fake.calls[0]
+    assert "has({allowed:Array(String)}, ServiceName)" in sql
+    assert parameters["scoped"] == 1 and parameters["allowed"] == ["payments"]
+
+
+def test_team_member_cannot_request_another_service(http, fake, monkeypatch):
+    team_identity(monkeypatch)
+    response = http.get("/api/logs?service=inventory", headers=OIDC_HEADERS)
+    assert response.status_code == 403 and fake.calls == []
+
+
+def test_viewer_cannot_manage_rules(http, monkeypatch):
+    team_identity(monkeypatch, role="viewer")
+    assert http.get("/api/rules", headers=OIDC_HEADERS).status_code == 403
+    assert http.post("/api/rules", headers=OIDC_HEADERS, json={}).status_code == 403
+
+
+def test_operator_can_read_rules(http, monkeypatch):
+    team_identity(monkeypatch, role="operator")
+    assert http.get("/api/rules", headers=OIDC_HEADERS).status_code == 200
+
+
+def test_histogram_average_and_real_bucket_percentiles(http, monkeypatch):
+    class HistogramResult:
+        column_names = ("bucket", "service", "bounds", "counts", "count", "sum")
+        result_rows = [("2026-12-08T00:00:00Z", "payments", [10.0, 20.0], [0, 10, 0], 10, 150.0)]
+
+    class HistogramClient:
+        def query(self, sql, parameters=None):
+            return HistogramResult()
+
+    monkeypatch.setattr(main, "get_client", lambda: HistogramClient())
+    response = http.get("/api/metrics/histogram?name=checkout.latency", headers=AUTH)
+    assert response.status_code == 200
+    row = response.json()[0]
+    assert row["avg"] == 15.0 and row["p50"] == 15.0 and row["p95"] == 19.5 and row["count"] == 10
+
+
+def test_histogram_rejects_mismatched_bucket_counts(http, monkeypatch):
+    class HistogramResult:
+        column_names = ("bucket", "service", "bounds", "counts", "count", "sum")
+        result_rows = [("2026-12-08T00:00:00Z", "payments", [10.0], [1], 1, 1.0)]
+
+    class HistogramClient:
+        def query(self, sql, parameters=None):
+            return HistogramResult()
+
+    monkeypatch.setattr(main, "get_client", lambda: HistogramClient())
+    assert http.get("/api/metrics/histogram?name=x", headers=AUTH).status_code == 422

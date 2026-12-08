@@ -1,0 +1,22 @@
+<clickhouse>
+  <profiles>
+    <tracemelt_writer>
+      <max_execution_time>30</max_execution_time>
+      <max_memory_usage>1000000000</max_memory_usage>
+      <max_concurrent_queries_for_user>16</max_concurrent_queries_for_user>
+    </tracemelt_writer>
+  </profiles>
+  <users>
+    <tracemelt_writer>
+      <password from_env="TRACEMELT_CLICKHOUSE_WRITER_PASSWORD"/>
+      <profile>tracemelt_writer</profile>
+      <quota>default</quota>
+      <networks>
+        <ip>::/0</ip>
+      </networks>
+      <grants>
+        <query from_env="TRACEMELT_CLICKHOUSE_WRITER_GRANT"/>
+      </grants>
+    </tracemelt_writer>
+  </users>
+</clickhouse>

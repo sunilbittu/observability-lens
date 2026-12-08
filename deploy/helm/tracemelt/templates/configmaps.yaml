@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+data:
+  collector.yaml: |{{ .Files.Get "files/collector.yaml" | nindent 4 }}
+  schema-init.yaml: |{{ .Files.Get "files/schema-init.yaml" | nindent 4 }}
+  nginx.conf.template: |{{ .Files.Get "files/nginx.conf.template" | nindent 4 }}
+  bootstrap-rules.toml: |{{ .Files.Get "files/bootstrap-rules.toml" | nindent 4 }}
+  reader.xml: |{{ .Files.Get "files/reader.xml" | nindent 4 }}
+  alert.xml: |{{ .Files.Get "files/alert.xml" | nindent 4 }}
+  writer.xml: |{{ .Files.Get "files/writer.xml" | nindent 4 }}
+  metrics.xml: |{{ .Files.Get "files/metrics.xml" | nindent 4 }}
+  backups.xml: |{{ .Files.Get "files/backups.xml" | nindent 4 }}

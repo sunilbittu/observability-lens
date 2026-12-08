@@ -10,6 +10,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Phase 2 application state in Postgres: transactional migrations, managed
+  rules, per-series incidents, silences, durable notification outbox and audit.
+- Viewer/operator/admin RBAC, team service scopes, and managed service accounts
+  with hashed tokens, one-time creation/rotation and immediate disable.
+- Alert resolution, sustained breach durations, grouping by up to three
+  attributes, coordinated workers and capped exponential webhook retries.
+- Histogram averages and bucket-interpolated p50/p90/p95/p99 queries and charts;
+  `histogram_avg` and `histogram_quantile` alert signals.
+- Separate ClickHouse writer identity; the alert identity is now read-only.
+- Helm chart for the full stack with external OIDC, existing secrets, persistent
+  volumes and repeatable migration jobs.
+- Matched ClickHouse/Postgres backup sets, scratch restores for both, and
+  Kubernetes and upgrade guides.
 - Single-node Docker Compose stack: OpenTelemetry Collector contrib 0.166.0
   writing to ClickHouse 26.8.48.11.
 - OTLP ingest requires TLS and a named per-service bearer token. The internal

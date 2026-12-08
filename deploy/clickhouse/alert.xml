@@ -1,5 +1,5 @@
-<!-- User for the alert engine. It reads telemetry and owns one table, alert_events.
-     It cannot write to, alter or drop the otel_* tables. -->
+<!-- Read-only user for alert evaluation and the independent health probe.
+     Alert rules, state, history and delivery state live in Postgres. -->
 <clickhouse>
   <profiles>
     <tracemelt_alert>
@@ -20,7 +20,6 @@
       </networks>
       <grants>
         <query from_env="TRACEMELT_CLICKHOUSE_READER_GRANT"/>
-        <query from_env="TRACEMELT_CLICKHOUSE_ALERT_GRANT"/>
       </grants>
     </tracemelt_alert>
   </users>

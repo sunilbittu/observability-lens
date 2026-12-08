@@ -52,11 +52,12 @@ edge	running
 health-monitor	running
 ingest-auth	running
 oauth2-proxy	running
+postgres	running
 webhook-sink	running
 ```
 
 The `demo` profile adds a sample workload (three services that send traces,
-logs, events and gauges) and a receiver for alert webhooks. Leave the flag
+logs, events, gauges and latency histograms) and a receiver for alert webhooks. Leave the flag
 out to run without them. Only `edge` publishes OTLP or the UI/API, and HTTPS
 is required.
 
@@ -85,16 +86,17 @@ PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 73 `PASS` lines. Some checks wait for the next metrics scrape,
-container health or alert evaluation, so the test takes up to two minutes.
-Any `FAIL` line names the check and what it got.
+There are 110 `PASS` lines. Some checks wait for the next metrics scrape,
+container health, alert evaluation or a resolution window, so the test takes a
+few minutes. Any `FAIL` line names the check and what it got.
 
-The test sends one span, two log records (one of them an event) and gauges
-over OTLP HTTPS, reads them back through an authenticated OIDC session, and
-checks named-token authentication and rate limiting. It verifies the real
-Dex login, secure cookies, API input guardrails, read-only database users,
-redaction, health monitoring and self-metrics. It also checks alert firing,
-percentage math, webhook delivery and metadata-address blocking.
+The test sends one span, logs (one an event), a gauge and a histogram over OTLP
+HTTPS, then reads them through an authenticated OIDC session. It verifies
+managed account creation, rotation and revocation; RBAC and team scopes;
+read-only/writer database identities; redaction and self-metrics. Alert checks
+cover percentage and histogram math, per-series state, silence, resolution,
+webhook delivery, blocked metadata addresses and a failed notification remaining
+in Postgres after an alert-engine restart.
 
 ## 4. Send your own telemetry
 

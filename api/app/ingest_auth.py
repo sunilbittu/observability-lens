@@ -1,20 +1,16 @@
-"""Per-service bearer-token verification for the ingest edge. Status: prototype.
-
-This is a static credential verifier, not a user identity system. NGINX calls it
-with auth_request and replaces accepted credentials with the collector's token.
-"""
+"""Database-backed bearer-token verification for the ingest edge."""
 
 from __future__ import annotations
 
 import hmac
 import json
 import logging
-import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import db
+
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-_TOKENS = {}
 
 
 def parse_tokens(text: str) -> dict[str, str]:
@@ -48,6 +44,21 @@ def authenticate(authorization: str, tokens: dict[str, str]) -> str | None:
     return found
 
 
+def authenticate_database(authorization: str) -> dict | None:
+    if not authorization.startswith("Bearer "):
+        return None
+    token = authorization[len("Bearer "):]
+    if not 32 <= len(token) <= 256:
+        return None
+    account = db.row("""
+        SELECT id, name, team_id FROM service_accounts
+        WHERE token_hash = %s AND enabled
+    """, (db.token_hash(token),))
+    if account:
+        db.execute("UPDATE service_accounts SET last_used_at = now() WHERE id = %s", (account["id"],))
+    return account
+
+
 class Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, body: dict) -> None:
         payload = json.dumps(body).encode()
@@ -59,20 +70,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self._json(200, {"status": "ok"})
+            self._json(200 if db.healthy() else 503, {"status": "ok" if db.healthy() else "unavailable"})
             return
         if self.path != "/validate":
             self._json(404, {"error": "not found"})
             return
-        service = authenticate(self.headers.get("Authorization", ""), _TOKENS)
-        if service is None:
+        try:
+            account = authenticate_database(self.headers.get("Authorization", ""))
+        except Exception:
+            self._json(503, {"error": "credential store unavailable"})
+            return
+        if account is None:
             self.send_response(401)
             self.send_header("WWW-Authenticate", "Bearer")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
         self.send_response(204)
-        self.send_header("X-Tracemelt-Service", service)
+        self.send_header("X-Tracemelt-Service", account["name"])
+        if account["team_id"]:
+            self.send_header("X-Tracemelt-Team", account["team_id"])
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -82,13 +99,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    global _TOKENS
-    try:
-        _TOKENS = parse_tokens(os.environ.get("TRACEMELT_INGEST_SERVICE_TOKENS", ""))
-    except ValueError as exc:
-        logging.getLogger("tracemelt.ingest_auth").error("invalid configuration: %s", exc)
-        return 2
-    logging.getLogger("tracemelt.ingest_auth").info("loaded %d ingest credentials", len(_TOKENS))
+    db.migrate()
+    logging.getLogger("tracemelt.ingest_auth").info("using database-backed ingest credentials")
     ThreadingHTTPServer(("0.0.0.0", 8001), Handler).serve_forever()
     return 0
 

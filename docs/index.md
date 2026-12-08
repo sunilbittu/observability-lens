@@ -1,8 +1,9 @@
 # tracemelt
 
 !!! warning "Status: prototype"
-    OTLP ingest into ClickHouse, a read-only query API, a web UI, a basic
-    alert engine and unpublished Node.js and Python SDKs exist. Applies to: `dev` (no release exists).
+    OTLP ingest into ClickHouse, a query and management API, a web UI,
+    Postgres-backed alerting/RBAC, a Helm chart and unpublished Node.js and
+    Python SDKs exist. Applies to: `dev` (no release exists).
 
 tracemelt is a planned open-source, OpenTelemetry-native observability
 platform for metrics, events, logs and traces (MELT). It is intended to be
@@ -13,18 +14,20 @@ self-hostable and licensed under Apache-2.0.
 | Component | Status |
 |---|---|
 | Documentation site (MkDocs Material, mike, GitHub Pages) | prototype |
-| OTLP ingest (OpenTelemetry Collector to ClickHouse), TLS edge with named tokens and rate limits | prototype, verified 2026-12-07 |
-| Query API (read-only, OIDC protected, gauges only for metrics) | prototype, verified 2026-12-08 |
-| Web UI (overview, traces with waterfall, logs, gauge metrics, events), OIDC login | prototype, verified 2026-12-08 |
-| Alert engine (four threshold signals, webhook with an allowlist) and independent ClickHouse outage monitor; see [limitations](alerting/rules.md#limitations) | prototype, verified 2026-12-07 |
-| Node.js and Python SDKs (not on npm or PyPI; see [limitations](instrumentation/sdks.md#limitations)) | prototype, verified 2026-11-28 |
-| Infrastructure metrics receivers | planned |
+| OTLP ingest (OpenTelemetry Collector to ClickHouse), TLS edge with managed tokens and rate limits | prototype |
+| Query/management API with OIDC, RBAC, teams and audit | prototype |
+| Web UI (traces, logs, events, gauges, histograms, alert and admin management) | prototype |
+| Postgres-backed alert engine (six signals, per-series state, resolution, silences and durable outbox) | prototype |
+| Independent ClickHouse outage monitor | prototype |
+| Helm chart with external OIDC and persistent volumes | prototype, linted and rendered |
+| Node.js and Python SDKs (not on npm or PyPI; see [limitations](instrumentation/sdks.md#limitations)) | prototype |
+| Highly available infrastructure and advanced infrastructure views | planned |
 
 "Planned" means no code for it is in the repository.
 
-## Intended design
+## Architecture
 
-The first two items are implemented in the prototype. The rest are design decisions:
+The following are implemented in the prototype:
 
 - OTLP is the only ingest contract. No proprietary telemetry protocol.
 - The OpenTelemetry Collector (contrib) receives OTLP on gRPC `4317` and HTTP `4318`.

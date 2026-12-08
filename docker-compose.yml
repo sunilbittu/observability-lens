@@ -3,7 +3,45 @@ name: tracemelt
 # Single-node development stack. Status: prototype.
 # Secrets come from .env (create it with scripts/init-env.sh). Nothing here has a default password.
 
+x-postgres-environment: &postgres-environment
+  TRACEMELT_POSTGRES_HOST: postgres
+  TRACEMELT_POSTGRES_DB: ${TRACEMELT_POSTGRES_DB:-tracemelt}
+  TRACEMELT_POSTGRES_USER: ${TRACEMELT_POSTGRES_USER:-tracemelt}
+  TRACEMELT_POSTGRES_PASSWORD: ${TRACEMELT_POSTGRES_PASSWORD:?run scripts/init-edge.sh}
+
 services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: ${TRACEMELT_POSTGRES_DB:-tracemelt}
+      POSTGRES_USER: ${TRACEMELT_POSTGRES_USER:-tracemelt}
+      POSTGRES_PASSWORD: ${TRACEMELT_POSTGRES_PASSWORD:?run scripts/init-edge.sh}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  db-init:
+    build: ./api
+    image: tracemelt/api:dev
+    command: ["python", "-m", "app.db"]
+    environment:
+      <<: *postgres-environment
+      TRACEMELT_DEX_USER_EMAIL: ${TRACEMELT_DEX_USER_EMAIL:-demo@tracemelt.local}
+      TRACEMELT_INGEST_SERVICE_TOKENS: ${TRACEMELT_INGEST_SERVICE_TOKENS:?run scripts/init-edge.sh}
+      TRACEMELT_ALERT_BOOTSTRAP_RULES: /etc/tracemelt/rules.toml
+    volumes:
+      - ./deploy/alerts/rules.toml:/etc/tracemelt/rules.toml:ro
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.48.11
     environment:
@@ -13,14 +51,17 @@ services:
       # Read by deploy/clickhouse/reader.xml for the query API's read-only user.
       TRACEMELT_CLICKHOUSE_READER_PASSWORD: ${TRACEMELT_CLICKHOUSE_READER_PASSWORD:?run scripts/init-env.sh}
       TRACEMELT_CLICKHOUSE_READER_GRANT: GRANT SELECT ON ${TRACEMELT_CLICKHOUSE_DB:-otel}.*
-      # Read by deploy/clickhouse/alert.xml for the alert engine's user.
+      # Read by deploy/clickhouse/alert.xml for the alert engine's read-only user.
       TRACEMELT_CLICKHOUSE_ALERT_PASSWORD: ${TRACEMELT_CLICKHOUSE_ALERT_PASSWORD:?run scripts/init-env.sh}
-      TRACEMELT_CLICKHOUSE_ALERT_GRANT: GRANT INSERT, CREATE TABLE ON ${TRACEMELT_CLICKHOUSE_DB:-otel}.alert_events
+      # The collector can insert telemetry but cannot create, alter or drop tables.
+      TRACEMELT_CLICKHOUSE_WRITER_PASSWORD: ${TRACEMELT_CLICKHOUSE_WRITER_PASSWORD:?run scripts/init-edge.sh}
+      TRACEMELT_CLICKHOUSE_WRITER_GRANT: GRANT SELECT, INSERT ON ${TRACEMELT_CLICKHOUSE_DB:-otel}.*
     # No published ports: ClickHouse is reachable only on the compose network.
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - ./deploy/clickhouse/reader.xml:/etc/clickhouse-server/users.d/tracemelt-reader.xml:ro
       - ./deploy/clickhouse/alert.xml:/etc/clickhouse-server/users.d/tracemelt-alert.xml:ro
+      - ./deploy/clickhouse/writer.xml:/etc/clickhouse-server/users.d/tracemelt-writer.xml:ro
       - ./deploy/clickhouse/metrics.xml:/etc/clickhouse-server/config.d/tracemelt-metrics.xml:ro
       - ./deploy/clickhouse/backups.xml:/etc/clickhouse-server/config.d/tracemelt-backups.xml:ro
     ulimits:
@@ -68,8 +109,8 @@ services:
     environment:
       TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
       TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
-      TRACEMELT_CLICKHOUSE_USER: ${TRACEMELT_CLICKHOUSE_USER:?run scripts/init-env.sh}
-      TRACEMELT_CLICKHOUSE_PASSWORD: ${TRACEMELT_CLICKHOUSE_PASSWORD:?run scripts/init-env.sh}
+      TRACEMELT_CLICKHOUSE_USER: tracemelt_writer
+      TRACEMELT_CLICKHOUSE_PASSWORD: ${TRACEMELT_CLICKHOUSE_WRITER_PASSWORD:?run scripts/init-edge.sh}
       GOMEMLIMIT: 400MiB
     mem_limit: 512m
     volumes:
@@ -92,7 +133,7 @@ services:
     image: tracemelt/api:dev
     command: ["python", "-m", "app.ingest_auth"]
     environment:
-      TRACEMELT_INGEST_SERVICE_TOKENS: ${TRACEMELT_INGEST_SERVICE_TOKENS:?run scripts/init-edge.sh}
+      <<: *postgres-environment
     mem_limit: 64m
     read_only: true
     healthcheck:
@@ -100,6 +141,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   edge:
@@ -217,6 +261,7 @@ services:
     build: ./api
     image: tracemelt/api:dev
     environment:
+      <<: *postgres-environment
       TRACEMELT_API_TOKEN: ${TRACEMELT_API_TOKEN:?run scripts/init-env.sh}
       TRACEMELT_CLICKHOUSE_HOST: clickhouse
       TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
@@ -235,32 +280,33 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
-  # Evaluates deploy/alerts/rules.toml. Run exactly one: instances do not coordinate yet.
   alerts:
     build: ./api
     image: tracemelt/api:dev
     command: ["python", "-m", "app.alerts"]
     environment:
+      <<: *postgres-environment
       TRACEMELT_CLICKHOUSE_HOST: clickhouse
       TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
       TRACEMELT_CLICKHOUSE_ALERT_USER: tracemelt_alert
       TRACEMELT_CLICKHOUSE_ALERT_PASSWORD: ${TRACEMELT_CLICKHOUSE_ALERT_PASSWORD:?run scripts/init-env.sh}
-      TRACEMELT_ALERT_RULES: /etc/tracemelt/rules.toml
       TRACEMELT_ALERT_INTERVAL_SECONDS: ${TRACEMELT_ALERT_INTERVAL_SECONDS:-30}
       # Webhooks go only to these hosts. The second list names hosts that may resolve
       # to private addresses; every other host must resolve to public addresses.
       TRACEMELT_WEBHOOK_ALLOWED_HOSTS: ${TRACEMELT_WEBHOOK_ALLOWED_HOSTS:-webhook-sink}
       TRACEMELT_WEBHOOK_PRIVATE_HOSTS: ${TRACEMELT_WEBHOOK_PRIVATE_HOSTS:-webhook-sink}
-    volumes:
-      - ./deploy/alerts/rules.toml:/etc/tracemelt/rules.toml:ro
     mem_limit: 128m
     read_only: true
     depends_on:
       clickhouse:
         condition: service_healthy
       schema-init:
+        condition: service_completed_successfully
+      db-init:
         condition: service_completed_successfully
     restart: unless-stopped
 
@@ -330,6 +376,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  postgres-data:
   clickhouse-data:
   collector-queue:
   health-monitor-data:

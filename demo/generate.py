@@ -138,9 +138,22 @@ def gauges():
     for service, mem, queue in (("storefront", 210, 3), ("inventory", 150, 2), ("payments", 180, 40 if slow else 4)):
         def g(name, unit, value):
             return {"name": name, "unit": unit, "gauge": {"dataPoints": [{"timeUnixNano": now, "asDouble": value}]}}
+        latency = [random.uniform(40, 95) for _ in range(8)]
+        latency += [random.uniform(100, 240) for _ in range(3)]
+        latency += [random.uniform(250, 480) for _ in range(2)]
+        bounds = [50, 100, 250, 500]
+        cumulative = [sum(1 for value in latency if value <= bound) for bound in bounds]
+        bucket_counts = [cumulative[0]] + [cumulative[i] - cumulative[i - 1] for i in range(1, len(cumulative))]
+        bucket_counts.append(len(latency) - sum(bucket_counts))
+        histogram = {"name": "checkout.latency", "unit": "ms", "histogram": {
+            "aggregationTemporality": 2,
+            "dataPoints": [{"timeUnixNano": now, "count": str(len(latency)), "sum": sum(latency),
+                            "bucketCounts": [str(value) for value in bucket_counts], "explicitBounds": bounds}],
+        }}
         body = {"resourceMetrics": [{"resource": resource(service), "scopeMetrics": [{"scope": {"name": "demo"}, "metrics": [
             g("process.memory.usage", "MiB", mem + random.uniform(-12, 12)),
             g("queue.depth", "{items}", max(0.0, queue + random.uniform(-2, queue * 0.4 + 2))),
+            histogram,
         ]}]}]}
         post("/v1/metrics", body, service)
 

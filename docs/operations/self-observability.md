@@ -74,14 +74,14 @@ alert 1: clickhouse-outage: SELECT 1 failed 3 consecutive checks; last error: UR
   Alerts UI.
 - The monitor runs on the same host. It cannot detect a total host, Docker
   daemon or network failure.
-- Run exactly one instance. SQLite provides single-node state, not distributed
+- Run exactly one health-monitor instance. SQLite provides single-node state, not distributed
   coordination or a general notification outbox.
 - The monitor's container health check means its loop is alive, not that
   ClickHouse is up. The SQLite volume is not included in ClickHouse backups;
   deleting it resets cooldown history.
 
 See [ADR 0003](../project/adr/0003-clickhouse-outage-monitor.md) for the design
-and [configuration](../reference/configuration.md#environment-variables) for
+and [configuration](../reference/configuration.md#generated-environment) for
 threshold and webhook settings.
 
 ## What is masked by default

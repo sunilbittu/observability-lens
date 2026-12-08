@@ -1,0 +1,98 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-db-init
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: db-init
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python", "-m", "app.db"]
+          env:
+            {{- include "tracemelt.postgresEnv" . | nindent 12 }}
+            - name: TRACEMELT_BOOTSTRAP_ADMIN_EMAIL
+              value: {{ required "bootstrapAdminEmail is required" .Values.bootstrapAdminEmail | quote }}
+            - name: TRACEMELT_ALERT_BOOTSTRAP_RULES
+              value: /etc/tracemelt/rules.toml
+            {{- if .Values.ingest.bootstrapCredentials }}
+            - name: TRACEMELT_INGEST_SERVICE_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: ingest-service-tokens
+                  optional: true
+            {{- end }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/tracemelt/rules.toml, subPath: bootstrap-rules.toml }
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+      containers:
+        - name: api
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            {{- include "tracemelt.postgresEnv" . | nindent 12 }}
+            {{- include "tracemelt.clickhouseEnv" . | nindent 12 }}
+            - { name: TRACEMELT_CLICKHOUSE_READER_USER, value: tracemelt_reader }
+            - name: TRACEMELT_CLICKHOUSE_READER_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-reader-password } }
+            - { name: TRACEMELT_COOKIE_SECURE, value: "1" }
+            - { name: TRACEMELT_OIDC_PROXY, value: "1" }
+            - { name: TRACEMELT_OIDC_DEFAULT_ROLE, value: {{ .Values.oidc.defaultRole | quote }} }
+            - name: TRACEMELT_OIDC_PROXY_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: oidc-proxy-secret } }
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
