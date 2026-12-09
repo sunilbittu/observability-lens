@@ -1865,7 +1865,7 @@ PASS  slow query killed by time limit (Code: 159)
 PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 </code></pre></div>
-<p>There are 110 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
+<p>There are 111 <code>PASS</code> lines. Some checks wait for the next metrics scrape,
 container health, alert evaluation or a resolution window, so the test takes a
 few minutes. Any <code>FAIL</code> line names the check and what it got.</p>
 <p>The test sends one span, logs (one an event), a gauge and a histogram over OTLP
