@@ -2,6 +2,8 @@ existingSecret: tracemelt-secrets
 tlsSecret: tracemelt-tls
 bootstrapAdminEmail: ""
 replicaCount: 1
+# DNS suffix of the cluster. nginx needs fully qualified upstream names.
+clusterDomain: cluster.local
 
 images:
   api: tracemelt/api:dev

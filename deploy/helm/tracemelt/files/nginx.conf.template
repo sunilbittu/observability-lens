@@ -1,7 +1,11 @@
 server_tokens off;
     access_log /dev/stdout;
     error_log /dev/stderr warn;
-    resolver 127.0.0.11 valid=5s;
+    # Kubernetes DNS: the nginx entrypoint fills this from /etc/resolv.conf
+    # (NGINX_ENTRYPOINT_LOCAL_RESOLVERS is set on the edge container).
+    # nginx's resolver ignores resolv.conf search domains, so upstream names are fully
+    # qualified with TRACEMELT_SVC_DOMAIN (<namespace>.svc.<clusterDomain>).
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
     resolver_timeout 2s;
 
     # Preserve the public port when Docker maps it to a different listener port.
@@ -36,7 +40,7 @@ server_tokens off;
             proxy_set_header Connection "";
             proxy_http_version 1.1;
             proxy_read_timeout 15s;
-            set $gateway_http http://ingest-auth:4318;
+            set $gateway_http http://ingest-auth.${TRACEMELT_SVC_DOMAIN}:4318;
             proxy_pass $gateway_http;
         }
     }
@@ -51,7 +55,7 @@ server_tokens off;
             limit_req zone=ingest burst=${TRACEMELT_INGEST_RATE_BURST} nodelay;
             grpc_set_header Authorization $http_authorization;
             grpc_read_timeout 15s;
-            set $gateway_grpc grpc://ingest-auth:4317;
+            set $gateway_grpc grpc://ingest-auth.${TRACEMELT_SVC_DOMAIN}:4317;
             grpc_pass $gateway_grpc;
         }
     }
@@ -78,17 +82,17 @@ server_tokens off;
             proxy_set_header Content-Length "";
             proxy_set_header X-Forwarded-Uri $request_uri;
             proxy_set_header X-Forwarded-Proto https;
-            set $oidc_auth http://oauth2-proxy:4180/oauth2/auth;
+            set $oidc_auth http://oauth2-proxy.${TRACEMELT_SVC_DOMAIN}:4180/oauth2/auth;
             proxy_pass $oidc_auth;
         }
 
         location = /api/health {
-            set $api_health http://api:8000;
+            set $api_health http://api.${TRACEMELT_SVC_DOMAIN}:8000;
             proxy_pass $api_health;
         }
 
         location = /api/auth-mode {
-            set $api_auth_mode http://api:8000;
+            set $api_auth_mode http://api.${TRACEMELT_SVC_DOMAIN}:8000;
             proxy_pass $api_auth_mode;
         }
 
@@ -98,7 +102,7 @@ server_tokens off;
             proxy_set_header Host $http_host;
             proxy_set_header X-Forwarded-Host $http_host;
             proxy_set_header X-Forwarded-Port $public_port;
-            set $oidc http://oauth2-proxy:4180;
+            set $oidc http://oauth2-proxy.${TRACEMELT_SVC_DOMAIN}:4180;
             proxy_pass $oidc;
         }
 
@@ -109,7 +113,7 @@ server_tokens off;
             proxy_set_header X-Tracemelt-Proxy-Auth "${TRACEMELT_OIDC_PROXY_SECRET}";
             proxy_set_header X-Forwarded-Email $email;
             proxy_set_header X-Forwarded-User $email;
-            set $api http://api:8000;
+            set $api http://api.${TRACEMELT_SVC_DOMAIN}:8000;
             proxy_pass $api;
         }
 
@@ -121,7 +125,7 @@ server_tokens off;
             proxy_set_header X-Tracemelt-Proxy-Auth "${TRACEMELT_OIDC_PROXY_SECRET}";
             proxy_set_header X-Forwarded-Email $email;
             proxy_set_header X-Forwarded-User $email;
-            set $ui http://api:8000;
+            set $ui http://api.${TRACEMELT_SVC_DOMAIN}:8000;
             proxy_pass $ui;
         }
 

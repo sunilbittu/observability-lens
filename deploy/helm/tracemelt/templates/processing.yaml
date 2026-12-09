@@ -8,7 +8,9 @@ spec:
     app.kubernetes.io/name: ingest-auth
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
-    - port: 8001
+    - { name: health, port: 8001 }
+    - { name: otlp-grpc, port: 4317 }
+    - { name: otlp-http, port: 4318 }
 ---
 apiVersion: apps/v1
 kind: Deployment

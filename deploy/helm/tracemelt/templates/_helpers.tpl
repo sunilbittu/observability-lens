@@ -25,7 +25,7 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 
 {{- define "tracemelt.clickhouseEnv" -}}
 - name: TRACEMELT_CLICKHOUSE_HOST
-  value: {{ .Release.Name }}-clickhouse
+  value: clickhouse
 - name: TRACEMELT_CLICKHOUSE_DB
   value: otel
 {{- end -}}

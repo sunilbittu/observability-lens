@@ -8,5 +8,5 @@ The chart does not create secrets. The configured existing secret must contain:
 Optional key: ingest-service-tokens (comma-separated service:token entries).
 The TLS secret must contain tls.crt and tls.key.
 
-Expose {{ .Release.Name }}-edge ports 4317, 4318 and 8000 through your ingress or load balancer.
+Expose the edge service ports 4317, 4318 and 8000 through your ingress or load balancer.
 Only OIDC-authenticated users can access the UI/API. The first bootstrap admin is configured with bootstrapAdminEmail.

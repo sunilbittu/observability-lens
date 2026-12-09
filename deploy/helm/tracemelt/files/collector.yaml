@@ -132,8 +132,10 @@ exporters:
       otlp:
         tls:
           insecure: true
-        auth:
-          authenticator: bearertokenauth
+        # An explicit header: the bearertokenauth extension refuses to send credentials
+        # over this plaintext in-cluster hop.
+        headers:
+          Authorization: "Bearer ${env:TRACEMELT_INGEST_TOKEN}"
         sending_queue:
           enabled: true
         retry_on_failure:

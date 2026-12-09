@@ -115,6 +115,8 @@ spec:
           image: {{ .Values.images.edge }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
+            - { name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "1" }
+            - { name: TRACEMELT_SVC_DOMAIN, value: "{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}" }
             - { name: TRACEMELT_INGEST_RATE_PER_MINUTE, value: {{ .Values.ingest.ratePerMinute | quote }} }
             - { name: TRACEMELT_INGEST_RATE_BURST, value: {{ .Values.ingest.rateBurst | quote }} }
             - name: TRACEMELT_OIDC_PROXY_SECRET
