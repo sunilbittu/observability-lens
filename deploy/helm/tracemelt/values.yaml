@@ -29,6 +29,19 @@ webhooks:
   outageUrl: ""
 
 retention: 72h
+highAvailability:
+  enabled: false
+  clickhouseReplicas: 3
+  keeperReplicas: 3
+  clusterName: tracemelt
+tailSampling:
+  replicas: 2
+  percent: 100
+storage:
+  telemetryTtlDays: 90
+  hotHours: 24
+  downsampleTtlDays: 365
+  coldStorage: 100Gi
 ingest:
   ratePerMinute: 300
   rateBurst: 50
@@ -41,6 +54,7 @@ clickhouse:
   storage: 100Gi
   storageClass: ""
 collector:
+  replicas: 2
   queueStorage: 20Gi
   storageClass: ""
 healthMonitor:

@@ -1,9 +1,7 @@
-# Fonts
+# Mulish
 
-Both typefaces are licensed under the SIL Open Font License 1.1 and are
-self-hosted so the UI makes no third-party requests.
+`Mulish-VF.woff2` is the self-hosted Latin variable font by Vernon Adams and
+contributors, sourced from https://github.com/googlefonts/mulish via Fontsource.
+The SIL Open Font License 1.1 is included in `Mulish-OFL.txt`.
 
-| File | Typeface | Source | Licence |
-|---|---|---|---|
-| `Lineal-VF.woff2` | Lineal by Frank Adebiaye (Velvetyne) | https://gitlab.com/velvetyne/lineal | `Lineal-OFL.txt` |
-| `Mulish-VF.woff2` | Mulish by Vernon Adams and contributors, Latin subset | https://github.com/googlefonts/mulish via Fontsource | `Mulish-OFL.txt` |
+Mulish carries all interface typography. No browser font requests leave the app.

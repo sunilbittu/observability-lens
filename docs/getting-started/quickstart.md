@@ -53,6 +53,7 @@ health-monitor	running
 ingest-auth	running
 oauth2-proxy	running
 postgres	running
+tail-sampler	running
 webhook-sink	running
 ```
 

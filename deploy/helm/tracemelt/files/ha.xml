@@ -1,0 +1,20 @@
+<clickhouse>
+  <zookeeper>
+    <node><host>clickhouse-keeper-0.clickhouse-keeper</host><port>9181</port></node>
+    <node><host>clickhouse-keeper-1.clickhouse-keeper</host><port>9181</port></node>
+    <node><host>clickhouse-keeper-2.clickhouse-keeper</host><port>9181</port></node>
+  </zookeeper>
+  <remote_servers>
+    <tracemelt>
+      <shard>
+        <replica><host>clickhouse-0.clickhouse-headless</host><port>9000</port></replica>
+        <replica><host>clickhouse-1.clickhouse-headless</host><port>9000</port></replica>
+        <replica><host>clickhouse-2.clickhouse-headless</host><port>9000</port></replica>
+      </shard>
+    </tracemelt>
+  </remote_servers>
+  <macros>
+    <shard>01</shard>
+    <replica from_env="HOSTNAME" />
+  </macros>
+</clickhouse>

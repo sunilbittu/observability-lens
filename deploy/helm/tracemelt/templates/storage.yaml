@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-storage-init
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsUser: 10001, runAsNonRoot: true }
+      containers:
+        - name: storage-init
+          image: {{ .Values.images.api }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python", "-m", "app.storage"]
+          env:
+            - { name: TRACEMELT_CLICKHOUSE_HOST, value: clickhouse }
+            - { name: TRACEMELT_CLICKHOUSE_DB, value: otel }
+            - { name: TRACEMELT_CLICKHOUSE_USER, value: tracemelt }
+            - name: TRACEMELT_CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-admin-password } }
+            - { name: TRACEMELT_TELEMETRY_TTL_DAYS, value: {{ .Values.storage.telemetryTtlDays | quote }} }
+            - { name: TRACEMELT_HOT_HOURS, value: {{ .Values.storage.hotHours | quote }} }
+            - { name: TRACEMELT_DOWNSAMPLE_TTL_DAYS, value: {{ .Values.storage.downsampleTtlDays | quote }} }
+            - name: TRACEMELT_TABLE_ENGINE
+              value: {{ ternary "ReplicatedMergeTree" "MergeTree" .Values.highAvailability.enabled }}

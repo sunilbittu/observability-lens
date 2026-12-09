@@ -22,25 +22,14 @@ spec:
             - name: TRACEMELT_CLICKHOUSE_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-admin-password } }
             - { name: TRACEMELT_RETENTION, value: {{ .Values.retention | quote }} }
+            - { name: TRACEMELT_CLICKHOUSE_CLUSTER, value: {{ .Values.highAvailability.clusterName | quote }} }
           volumeMounts:
-            - { name: config, mountPath: /etc/otelcol/config.yaml, subPath: schema-init.yaml }
+            - name: config
+              mountPath: /etc/otelcol/config.yaml
+              subPath: {{ ternary "schema-init-ha.yaml" "schema-init.yaml" .Values.highAvailability.enabled }}
       volumes:
         - name: config
           configMap: { name: {{ .Release.Name }}-config }
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: {{ .Release.Name }}-collector-queue
-  labels: {{- include "tracemelt.labels" . | nindent 4 }}
-spec:
-  accessModes: ["ReadWriteOnce"]
-  {{- if .Values.collector.storageClass }}
-  storageClassName: {{ .Values.collector.storageClass }}
-  {{- end }}
-  resources:
-    requests:
-      storage: {{ .Values.collector.queueStorage }}
 ---
 apiVersion: v1
 kind: Service
@@ -56,13 +45,14 @@ spec:
     - { name: otlp-http, port: 4318 }
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: collector
   labels: {{- include "tracemelt.labels" . | nindent 4 }}
 spec:
-  replicas: 1
-  strategy: { type: Recreate }
+  serviceName: collector
+  replicas: {{ .Values.collector.replicas }}
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app.kubernetes.io/name: collector
@@ -101,11 +91,20 @@ spec:
       volumes:
         - name: config
           configMap: { name: {{ .Release.Name }}-config }
-        - name: queue
-          persistentVolumeClaim: { claimName: {{ .Release.Name }}-collector-queue }
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations: {{- toYaml . | nindent 8 }}
       {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: queue
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.collector.storageClass }}
+        storageClassName: {{ .Values.collector.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.collector.queueStorage }}

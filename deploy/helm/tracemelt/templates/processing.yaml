@@ -33,8 +33,11 @@ spec:
           image: {{ .Values.images.api }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           command: ["python", "-m", "app.ingest_auth"]
-          env: {{- include "tracemelt.postgresEnv" . | nindent 12 }}
-          ports: [{ containerPort: 8001 }]
+          env:
+            {{- include "tracemelt.postgresEnv" . | nindent 12 }}
+            - name: TRACEMELT_INGEST_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: ingest-token } }
+          ports: [{ containerPort: 8001 }, { containerPort: 4317 }, { containerPort: 4318 }]
           readinessProbe:
             httpGet: { path: /health, port: 8001 }
             periodSeconds: 5

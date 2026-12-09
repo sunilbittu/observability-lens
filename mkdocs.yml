@@ -37,6 +37,12 @@ nav:
       - Back up and restore: operations/backup-and-restore.md
       - Kubernetes with Helm: operations/kubernetes.md
       - Upgrades: operations/upgrades.md
+      - Multi-tenancy and quotas: operations/multi-tenancy.md
+      - Scaling and retention: operations/scaling.md
+      - Retention cost model: operations/retention-cost-model.md
+      - Phase 3 migration: operations/phase-3-migration.md
+  - Migrating:
+      - To Tracemelt: migrating/index.md
   - Reference:
       - Query API: api/query-api.md
       - Configuration: reference/configuration.md
@@ -49,3 +55,4 @@ nav:
       - "ADR 0004: ingest edge": project/adr/0004-ingest-edge.md
       - "ADR 0005: OIDC at the UI edge": project/adr/0005-oidc-proxy.md
       - "ADR 0006: Postgres application state": project/adr/0006-postgres-application-state.md
+      - "ADR 0007: Scale and tenancy": project/adr/0007-scale-and-tenancy.md

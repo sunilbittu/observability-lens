@@ -19,9 +19,13 @@ self-hostable and licensed under Apache-2.0.
 | Web UI (traces, logs, events, gauges, histograms, alert and admin management) | prototype |
 | Postgres-backed alert engine (six signals, per-series state, resolution, silences and durable outbox) | prototype |
 | Independent ClickHouse outage monitor | prototype |
-| Helm chart with external OIDC and persistent volumes | prototype, linted and rendered |
+| Tenant-aware ingest, quotas and metric-series caps | prototype |
+| Collector gateway replicas and tail sampling | prototype |
+| Hourly rollups and hot/cold retention | prototype |
+| Replicated ClickHouse with Keeper | prototype, replication/failover verified locally |
+| Helm chart with external OIDC and persistent volumes | prototype, standard and HA rendering |
 | Node.js and Python SDKs (not on npm or PyPI; see [limitations](instrumentation/sdks.md#limitations)) | prototype |
-| Highly available infrastructure and advanced infrastructure views | planned |
+| Advanced infrastructure topology views and highly available Postgres | planned |
 
 "Planned" means no code for it is in the repository.
 

@@ -1,0 +1,23 @@
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <default />
+      <cold>
+        <path>/var/lib/clickhouse/cold/</path>
+      </cold>
+    </disks>
+    <policies>
+      <tiered>
+        <volumes>
+          <default>
+            <disk>default</disk>
+          </default>
+          <cold>
+            <disk>cold</disk>
+          </cold>
+        </volumes>
+        <move_factor>0.1</move_factor>
+      </tiered>
+    </policies>
+  </storage_configuration>
+</clickhouse>

@@ -56,8 +56,8 @@ time bucket. Percentiles use linear interpolation within the selected bucket;
 they are estimates from the stored distribution, not raw observations. Mismatched
 bounds or bucket counts return `422` rather than a fabricated result.
 
-All endpoints bound their parameters. `since_minutes` is 1–10080, `limit` is
-1–1000, `step_seconds` is 10–3600 with at most 1500 requested buckets, and trace
+All endpoints bound their parameters. `since_minutes` is 1–129600, `limit` is
+1–1000, `step_seconds` is 10–86400 with at most 1500 requested buckets, and trace
 IDs are exactly 32 lowercase hexadecimal characters. ClickHouse enforces query
 time, memory and row limits through the API's select-only user.
 

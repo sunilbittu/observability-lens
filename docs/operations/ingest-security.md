@@ -34,9 +34,10 @@ through `/api/service-accounts`. Creation and rotation return the plaintext toke
 once. Disable takes effect on the next ingest request without a restart.
 `last_used_at` helps identify stale credentials, and all mutations are audited.
 
-An account may belong to a team for ownership and administration. A credential's
-name still does **not** constrain the `service.name` resource attributes in the
-payload; this is authenticated ingest identity, not per-resource authorization.
+An account may belong to a team and its tenant. The collector replaces
+`service.name` with the managed account name and stamps the authenticated tenant
+on every resource. Client-supplied service or tenant attributes are not trusted.
+See [Multi-tenancy and quotas](multi-tenancy.md).
 
 Use a different account for every sender. The old `TRACEMELT_INGEST_TOKEN` is
 only the internal collector credential and is rejected at the external edge.

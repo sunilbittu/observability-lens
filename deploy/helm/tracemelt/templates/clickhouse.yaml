@@ -15,14 +15,29 @@ spec:
     - name: prometheus
       port: 9363
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse-headless
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: clickhouse
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: native, port: 9000 }
+    - { name: http, port: 8123 }
+    - { name: prometheus, port: 9363 }
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: clickhouse
   labels: {{- include "tracemelt.labels" . | nindent 4 }}
 spec:
-  serviceName: clickhouse
-  replicas: 1
+  serviceName: clickhouse-headless
+  replicas: {{ ternary .Values.highAvailability.clickhouseReplicas 1 .Values.highAvailability.enabled }}
   selector:
     matchLabels:
       app.kubernetes.io/name: clickhouse
@@ -65,6 +80,11 @@ spec:
             periodSeconds: 5
           volumeMounts:
             - { name: data, mountPath: /var/lib/clickhouse }
+            - { name: cold, mountPath: /var/lib/clickhouse/cold }
+            - { name: config, mountPath: /etc/clickhouse-server/config.d/tracemelt-tiering.xml, subPath: tiering.xml }
+            {{- if .Values.highAvailability.enabled }}
+            - { name: config, mountPath: /etc/clickhouse-server/config.d/tracemelt-ha.xml, subPath: ha.xml }
+            {{- end }}
             - { name: config, mountPath: /etc/clickhouse-server/users.d/tracemelt-reader.xml, subPath: reader.xml }
             - { name: config, mountPath: /etc/clickhouse-server/users.d/tracemelt-alert.xml, subPath: alert.xml }
             - { name: config, mountPath: /etc/clickhouse-server/users.d/tracemelt-writer.xml, subPath: writer.xml }
@@ -91,3 +111,13 @@ spec:
         resources:
           requests:
             storage: {{ .Values.clickhouse.storage }}
+    - metadata:
+        name: cold
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.clickhouse.storageClass }}
+        storageClassName: {{ .Values.clickhouse.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.coldStorage }}

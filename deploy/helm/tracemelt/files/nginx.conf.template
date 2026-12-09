@@ -1,8 +1,14 @@
 server_tokens off;
     access_log /dev/stdout;
     error_log /dev/stderr warn;
-    resolver kube-dns.kube-system.svc.cluster.local valid=5s;
+    resolver 127.0.0.11 valid=5s;
     resolver_timeout 2s;
+
+    # Preserve the public port when Docker maps it to a different listener port.
+    map $http_host $public_port {
+        default 443;
+        ~:(?<host_port>[0-9]+)$ $host_port;
+    }
 
     limit_req_zone $http_authorization zone=ingest:10m rate=${TRACEMELT_INGEST_RATE_PER_MINUTE}r/m;
     limit_req_zone $binary_remote_addr zone=ui:10m rate=120r/m;
@@ -24,26 +30,14 @@ server_tokens off;
             return 200 "ok\n";
         }
 
-        location = /_ingest_auth {
-            internal;
-            set $ingest_auth http://ingest-auth:8001/validate;
-            proxy_pass $ingest_auth;
-            proxy_pass_request_body off;
-            proxy_set_header Content-Length "";
-            proxy_set_header Authorization $http_authorization;
-        }
-
         location / {
-            auth_request /_ingest_auth;
-            auth_request_set $service $upstream_http_x_tracemelt_service;
             limit_req zone=ingest burst=${TRACEMELT_INGEST_RATE_BURST} nodelay;
-            proxy_set_header Authorization "Bearer ${TRACEMELT_INGEST_TOKEN}";
-            proxy_set_header X-Tracemelt-Service $service;
+            proxy_set_header Authorization $http_authorization;
             proxy_set_header Connection "";
             proxy_http_version 1.1;
             proxy_read_timeout 15s;
-            set $collector_http http://collector:4318;
-            proxy_pass $collector_http;
+            set $gateway_http http://ingest-auth:4318;
+            proxy_pass $gateway_http;
         }
     }
 
@@ -53,38 +47,27 @@ server_tokens off;
         client_max_body_size 4m;
         limit_req_status 429;
 
-        location = /_ingest_auth {
-            internal;
-            set $ingest_auth http://ingest-auth:8001/validate;
-            proxy_pass $ingest_auth;
-            proxy_pass_request_body off;
-            proxy_set_header Content-Length "";
-            proxy_set_header Authorization $http_authorization;
-        }
-
         location / {
-            auth_request /_ingest_auth;
-            auth_request_set $service $upstream_http_x_tracemelt_service;
             limit_req zone=ingest burst=${TRACEMELT_INGEST_RATE_BURST} nodelay;
-            grpc_set_header Authorization "Bearer ${TRACEMELT_INGEST_TOKEN}";
-            grpc_set_header X-Tracemelt-Service $service;
+            grpc_set_header Authorization $http_authorization;
             grpc_read_timeout 15s;
-            set $collector_grpc grpc://collector:4317;
-            grpc_pass $collector_grpc;
+            set $gateway_grpc grpc://ingest-auth:4317;
+            grpc_pass $gateway_grpc;
         }
     }
 
     server {
         listen 8000 ssl;
+        absolute_redirect off;
         http2 on;
         client_max_body_size 1m;
         limit_req_status 429;
 
         location /dex/ {
-            proxy_set_header Host $host;
+            proxy_set_header Host $http_host;
             proxy_set_header X-Forwarded-Proto https;
-            proxy_set_header X-Forwarded-Host $host;
-            proxy_set_header X-Forwarded-Port $server_port;
+            proxy_set_header X-Forwarded-Host $http_host;
+            proxy_set_header X-Forwarded-Port $public_port;
             set $dex http://dex:5556;
             proxy_pass $dex;
         }
@@ -112,8 +95,9 @@ server_tokens off;
         location /oauth2/ {
             limit_req zone=ui burst=60 nodelay;
             proxy_set_header X-Forwarded-Proto https;
-            proxy_set_header X-Forwarded-Host $host;
-            proxy_set_header X-Forwarded-Port $server_port;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Forwarded-Host $http_host;
+            proxy_set_header X-Forwarded-Port $public_port;
             set $oidc http://oauth2-proxy:4180;
             proxy_pass $oidc;
         }

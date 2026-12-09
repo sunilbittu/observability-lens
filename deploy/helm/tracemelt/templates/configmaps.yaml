@@ -13,3 +13,8 @@ data:
   writer.xml: |{{ .Files.Get "files/writer.xml" | nindent 4 }}
   metrics.xml: |{{ .Files.Get "files/metrics.xml" | nindent 4 }}
   backups.xml: |{{ .Files.Get "files/backups.xml" | nindent 4 }}
+  tiering.xml: |{{ .Files.Get "files/tiering.xml" | nindent 4 }}
+  tail-sampler.yaml: |{{ .Files.Get "files/tail-sampler.yaml" | nindent 4 }}
+  ha.xml: |{{ .Files.Get "files/ha.xml" | nindent 4 }}
+  keeper.xml: |{{ .Files.Get "files/keeper.xml" | nindent 4 }}
+  schema-init-ha.yaml: |{{ .Files.Get "files/schema-init-ha.yaml" | nindent 4 }}

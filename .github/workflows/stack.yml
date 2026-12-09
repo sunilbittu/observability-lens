@@ -13,6 +13,7 @@ on:
       - "scripts/oidc-login.py"
       - "scripts/smoke.sh"
       - "scripts/outage-test.sh"
+      - "scripts/ha-test.sh"
       - "scripts/backup.sh"
       - "scripts/restore-test.sh"
       - ".github/workflows/stack.yml"
@@ -58,6 +59,18 @@ jobs:
             --set bootstrapAdminEmail=admin@example.com \
             --set oidc.issuerUrl=https://id.example.com \
             --set oidc.redirectUrl=https://tracemelt.example.com/oauth2/callback >/dev/null
+          helm template tracemelt deploy/helm/tracemelt \
+            --set bootstrapAdminEmail=admin@example.com \
+            --set oidc.issuerUrl=https://id.example.com \
+            --set oidc.redirectUrl=https://tracemelt.example.com/oauth2/callback \
+            --set highAvailability.enabled=true >/dev/null
+
+  ha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ha-test.sh
 
   smoke:
     runs-on: ubuntu-latest
@@ -67,6 +80,11 @@ jobs:
 
       - name: Generate secrets
         run: scripts/init-env.sh
+
+      - name: Prepare acceptance test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r api/requirements-dev.txt
 
       - name: Start stack
         run: docker compose --profile demo up -d --build

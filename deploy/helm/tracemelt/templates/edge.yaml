@@ -115,8 +115,6 @@ spec:
           image: {{ .Values.images.edge }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            - name: TRACEMELT_INGEST_TOKEN
-              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: ingest-token } }
             - { name: TRACEMELT_INGEST_RATE_PER_MINUTE, value: {{ .Values.ingest.ratePerMinute | quote }} }
             - { name: TRACEMELT_INGEST_RATE_BURST, value: {{ .Values.ingest.rateBurst | quote }} }
             - name: TRACEMELT_OIDC_PROXY_SECRET

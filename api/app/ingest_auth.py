@@ -51,8 +51,9 @@ def authenticate_database(authorization: str) -> dict | None:
     if not 32 <= len(token) <= 256:
         return None
     account = db.row("""
-        SELECT id, name, team_id FROM service_accounts
-        WHERE token_hash = %s AND enabled
+        SELECT s.id, s.name, s.team_id, COALESCE(t.tenant_id, 'default') AS tenant_id
+        FROM service_accounts s LEFT JOIN teams t ON t.id = s.team_id
+        WHERE s.token_hash = %s AND s.enabled
     """, (db.token_hash(token),))
     if account:
         db.execute("UPDATE service_accounts SET last_used_at = now() WHERE id = %s", (account["id"],))
@@ -100,6 +101,9 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     db.migrate()
+    from . import ingest_gateway
+    # Keep references: an unreferenced grpc.Server is garbage-collected and stops listening.
+    http_gateway, grpc_gateway = ingest_gateway.start()
     logging.getLogger("tracemelt.ingest_auth").info("using database-backed ingest credentials")
     ThreadingHTTPServer(("0.0.0.0", 8001), Handler).serve_forever()
     return 0

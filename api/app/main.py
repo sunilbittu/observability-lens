@@ -8,6 +8,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import secrets
 import threading
 from dataclasses import asdict
@@ -116,14 +117,18 @@ def run(sql: str, parameters: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(zip(result.column_names, row)) for row in result.result_rows]
 
 
-Since = Annotated[int, Query(ge=1, le=10080, description="Look back this many minutes (max 7 days).")]
+Since = Annotated[int, Query(ge=1, le=129600, description="Look back this many minutes (max 90 days).")]
 Limit = Annotated[int, Query(ge=1, le=1000)]
 Service = Annotated[str | None, Query(max_length=200)]
 TraceId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 TraceIdQuery = Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")]
 
 _IS_ERROR = "lower(StatusCode) IN ('error', 'status_code_error')"
-_SCOPE = "({scoped:UInt8} = 0 OR has({allowed:Array(String)}, ServiceName))"
+_SCOPE = """(
+    ({scoped:UInt8} = 0 OR has({allowed:Array(String)}, ServiceName))
+    AND ({tenant_scoped:UInt8} = 0 OR has({tenants:Array(String)},
+        coalesce(nullIf(ResourceAttributes['tracemelt.tenant.id'], ''), 'default')))
+)"""
 
 app = FastAPI(title="tracemelt query API", version="0.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
@@ -138,7 +143,8 @@ def postgres_unavailable(request: Request, exc: PostgresError):
 def scope(user: identity.Identity, service: str | None = None) -> dict[str, Any]:
     if service and user.restricted and service not in user.services:
         raise HTTPException(status_code=403, detail="service is outside your teams")
-    return {"scoped": int(user.restricted), "allowed": user.services}
+    return {"scoped": int(user.restricted), "allowed": user.services,
+            "tenant_scoped": int(user.tenant_scoped), "tenants": user.tenants}
 
 
 @app.get("/api/auth-mode")
@@ -278,14 +284,14 @@ def events(user: CurrentUser, since_minutes: Since = 60, limit: Limit = 100, ser
     return _logs(user, True, since_minutes, limit, service, None, None, name)
 
 
-def _pg_scope(user: identity.Identity) -> tuple[bool, list[str]]:
-    return user.restricted, user.services
+def _pg_scope(user: identity.Identity) -> tuple[bool, list[str], bool, list[str]]:
+    return user.restricted, user.services, user.tenant_scoped, user.tenants
 
 
 @api.get("/alerts")
 def alert_events(user: CurrentUser, since_minutes: Since = 1440, limit: Limit = 200,
                  rule: Annotated[str | None, Query(max_length=64)] = None) -> list[dict[str, Any]]:
-    restricted, services = _pg_scope(user)
+    restricted, services, tenant_scoped, tenants = _pg_scope(user)
     return db.rows("""
         SELECT e.id, e.created_at AS timestamp, e.kind, e.rule_name AS rule, e.series_key,
                e.labels, e.value, e.outcome, e.detail
@@ -293,38 +299,49 @@ def alert_events(user: CurrentUser, since_minutes: Since = 1440, limit: Limit = 
         WHERE e.created_at >= now() - (%s || ' minutes')::interval
           AND (%s = '' OR e.rule_name = %s)
           AND (%s = false OR COALESCE(r.config->>'service', e.labels->>'service', '') = ANY(%s))
+          AND (%s = false OR COALESCE(r.config->>'tenant', 'default') = ANY(%s))
         ORDER BY e.created_at DESC LIMIT %s
-    """, (since_minutes, rule or "", rule or "", restricted, services, limit))
+    """, (since_minutes, rule or "", rule or "", restricted, services, tenant_scoped, tenants, limit))
 
 
 @api.get("/alert-states")
 def alert_states(user: CurrentUser) -> list[dict[str, Any]]:
-    restricted, services = _pg_scope(user)
+    restricted, services, tenant_scoped, tenants = _pg_scope(user)
     return db.rows("""
         SELECT s.rule_id, r.name AS rule, s.series_key, s.labels, s.status, s.value,
                s.first_fired_at, s.last_fired_at, s.last_evaluated_at, s.detail, r.version
         FROM alert_states s JOIN rules r ON r.id = s.rule_id
         WHERE (%s = false OR COALESCE(r.config->>'service', s.labels->>'service', '') = ANY(%s))
+          AND (%s = false OR COALESCE(r.config->>'tenant', 'default') = ANY(%s))
         ORDER BY s.status, r.name, s.series_key
-    """, (restricted, services))
+    """, (restricted, services, tenant_scoped, tenants))
 
 
 @api.get("/metrics")
 def metrics(user: CurrentUser, since_minutes: Since = 60) -> list[dict[str, Any]]:
     return run(
         f"""
-        SELECT MetricName AS name, 'gauge' AS type, 1 AS chartable, count() AS points
-        FROM otel_metrics_gauge WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
-        GROUP BY MetricName
-        UNION ALL
-        SELECT MetricName AS name, 'sum' AS type, 0 AS chartable, count() AS points
-        FROM otel_metrics_sum WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
-        GROUP BY MetricName
-        UNION ALL
-        SELECT MetricName AS name, 'histogram' AS type, 1 AS chartable, count() AS points
-        FROM otel_metrics_histogram WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
-        GROUP BY MetricName
-        ORDER BY name LIMIT 2000
+        SELECT name, any(type) AS type, max(chartable) AS chartable, sum(points) AS points FROM (
+            SELECT MetricName AS name, 'gauge' AS type, 1 AS chartable, count() AS points
+            FROM otel_metrics_gauge WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+            GROUP BY MetricName
+            UNION ALL
+            SELECT MetricName AS name, 'sum' AS type, 0 AS chartable, count() AS points
+            FROM otel_metrics_sum WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+            GROUP BY MetricName
+            UNION ALL
+            SELECT MetricName AS name, 'histogram' AS type, 1 AS chartable, count() AS points
+            FROM otel_metrics_histogram WHERE TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+            GROUP BY MetricName
+            UNION ALL
+            SELECT MetricName AS name, 'gauge' AS type, 1 AS chartable, sum(ValueCount) AS points
+            FROM otel_metrics_gauge_hourly WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+            GROUP BY MetricName
+            UNION ALL
+            SELECT MetricName AS name, 'histogram' AS type, 1 AS chartable, sum(Count) AS points
+            FROM otel_metrics_histogram_hourly WHERE Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+            GROUP BY MetricName
+        ) GROUP BY name ORDER BY name LIMIT 2000
         """,
         {"since": since_minutes, **scope(user)},
     )
@@ -333,46 +350,68 @@ def metrics(user: CurrentUser, since_minutes: Since = 60) -> list[dict[str, Any]
 @api.get("/metrics/gauge")
 def gauge_series(user: CurrentUser, name: Annotated[str, Query(min_length=1, max_length=255)],
                  since_minutes: Since = 60,
-                 step_seconds: Annotated[int, Query(ge=10, le=3600)] = 60,
+                 step_seconds: Annotated[int, Query(ge=10, le=86400)] = 60,
                  service: Service = None) -> list[dict[str, Any]]:
-    if since_minutes * 60 // step_seconds > 1500:
+    rollup = since_minutes > 10080 or step_seconds >= 3600
+    effective_step = max(step_seconds, 3600) if rollup else step_seconds
+    if since_minutes * 60 // effective_step > 1500:
         raise HTTPException(status_code=422, detail="too many buckets: raise step_seconds or lower since_minutes")
-    return run(
-        f"""
-        SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
-               ServiceName AS service, avg(Value) AS avg, min(Value) AS min, max(Value) AS max
-        FROM otel_metrics_gauge
-        WHERE MetricName = {{name:String}}
-          AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
-          AND ({{service:String}} = '' OR ServiceName = {{service:String}})
-        GROUP BY bucket, service ORDER BY bucket, service LIMIT 10000
-        """,
-        {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
-         **scope(user, service)},
-    )
+    if rollup:
+        sql = f"""
+            SELECT Timestamp AS bucket, ServiceName AS service,
+                   sum(ValueSum) / sum(ValueCount) AS avg, min(MinValue) AS min, max(MaxValue) AS max
+            FROM otel_metrics_gauge_hourly
+            WHERE MetricName = {{name:String}}
+              AND Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+              AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+            GROUP BY bucket, service ORDER BY bucket, service LIMIT 10000
+        """
+    else:
+        sql = f"""
+            SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
+                   ServiceName AS service, avg(Value) AS avg, min(Value) AS min, max(Value) AS max
+            FROM otel_metrics_gauge
+            WHERE MetricName = {{name:String}}
+              AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+              AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+            GROUP BY bucket, service ORDER BY bucket, service LIMIT 10000
+        """
+    return run(sql, {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
+                     **scope(user, service)})
 
 
 @api.get("/metrics/histogram")
 def histogram_series(user: CurrentUser, name: Annotated[str, Query(min_length=1, max_length=255)],
                      since_minutes: Since = 60,
-                     step_seconds: Annotated[int, Query(ge=10, le=3600)] = 60,
+                     step_seconds: Annotated[int, Query(ge=10, le=86400)] = 60,
                      service: Service = None) -> list[dict[str, Any]]:
-    if since_minutes * 60 // step_seconds > 1500:
+    rollup = since_minutes > 10080 or step_seconds >= 3600
+    effective_step = max(step_seconds, 3600) if rollup else step_seconds
+    if since_minutes * 60 // effective_step > 1500:
         raise HTTPException(status_code=422, detail="too many buckets: raise step_seconds or lower since_minutes")
-    raw = run(
-        f"""
-        SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
-               ServiceName AS service, ExplicitBounds AS bounds, BucketCounts AS counts,
-               Count AS count, Sum AS sum
-        FROM otel_metrics_histogram
-        WHERE MetricName = {{name:String}}
-          AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
-          AND ({{service:String}} = '' OR ServiceName = {{service:String}})
-        ORDER BY bucket, service LIMIT 10000
-        """,
-        {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
-         **scope(user, service)},
-    )
+    if rollup:
+        sql = f"""
+            SELECT Timestamp AS bucket, ServiceName AS service, ExplicitBounds AS bounds,
+                   BucketCounts AS counts, Count AS count, Sum AS sum
+            FROM otel_metrics_histogram_hourly
+            WHERE MetricName = {{name:String}}
+              AND Timestamp >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+              AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+            ORDER BY bucket, service LIMIT 10000
+        """
+    else:
+        sql = f"""
+            SELECT toStartOfInterval(TimeUnix, toIntervalSecond({{step:UInt32}})) AS bucket,
+                   ServiceName AS service, ExplicitBounds AS bounds, BucketCounts AS counts,
+                   Count AS count, Sum AS sum
+            FROM otel_metrics_histogram
+            WHERE MetricName = {{name:String}}
+              AND TimeUnix >= now() - toIntervalMinute({{since:UInt32}}) AND {_SCOPE}
+              AND ({{service:String}} = '' OR ServiceName = {{service:String}})
+            ORDER BY bucket, service LIMIT 10000
+        """
+    raw = run(sql, {"name": name, "since": since_minutes, "step": step_seconds, "service": service or "",
+                    **scope(user, service)})
     grouped: dict[tuple[Any, str], dict[str, Any]] = {}
     for item in raw:
         key = (item["bucket"], item["service"])
@@ -432,12 +471,13 @@ def set_user_role(email: str, body: RoleInput, user: Admin) -> dict[str, Any]:
 class TeamInput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
+    tenant_id: str = Field(default="", pattern=r"^$|^[a-z0-9][a-z0-9._-]{0,63}$")
     services: list[str] = Field(default_factory=list, max_length=500)
     members: dict[str, Literal["viewer", "operator"]] = Field(default_factory=dict, max_length=500)
 
 
 def _team(team_id: str) -> dict[str, Any]:
-    team = db.row("SELECT id, name, description, created_at, updated_at FROM teams WHERE id = %s", (team_id,))
+    team = db.row("SELECT id, name, description, tenant_id, created_at, updated_at FROM teams WHERE id = %s", (team_id,))
     if not team:
         raise HTTPException(status_code=404, detail="team not found")
     team["services"] = [r["service"] for r in db.rows(
@@ -478,10 +518,14 @@ def update_team(team_id: str, body: TeamInput, user: Admin) -> dict[str, Any]:
 
 def _write_team(team_id: str, body: TeamInput, user: identity.Identity, action: str) -> None:
     with db.transaction() as conn:
+        current = conn.execute("SELECT tenant_id FROM teams WHERE id = %s", (team_id,)).fetchone()
+        tenant_id = body.tenant_id or (current[0] if current else "tenant_" + team_id)
         conn.execute("""
-            INSERT INTO teams(id, name, description) VALUES (%s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = now()
-        """, (team_id, body.name, body.description))
+            INSERT INTO teams(id, name, description, tenant_id) VALUES (%s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
+                tenant_id = EXCLUDED.tenant_id, updated_at = now()
+        """, (team_id, body.name, body.description, tenant_id))
+        conn.execute("INSERT INTO tenant_quotas(tenant_id) VALUES (%s) ON CONFLICT DO NOTHING", (tenant_id,))
         conn.execute("DELETE FROM team_members WHERE team_id = %s", (team_id,))
         conn.execute("DELETE FROM team_services WHERE team_id = %s", (team_id,))
         for email, role in body.members.items():
@@ -491,7 +535,7 @@ def _write_team(team_id: str, body: TeamInput, user: identity.Identity, action: 
         for service in body.services:
             conn.execute("INSERT INTO team_services(team_id, service) VALUES (%s, %s)", (team_id, service))
         db.audit(conn, user.email, action, "team", team_id,
-                 {"name": body.name, "services": body.services, "members": body.members})
+                 {"name": body.name, "tenant_id": tenant_id, "services": body.services, "members": body.members})
 
 
 @api.delete("/teams/{team_id}", status_code=204)
@@ -566,16 +610,35 @@ def _rule_record(item: dict[str, Any]) -> dict[str, Any]:
     return {**item, "config": item["config"]}
 
 
+def _assign_rule_tenant(user: identity.Identity, body: dict[str, Any]) -> dict[str, Any]:
+    if not user.tenant_scoped:
+        return body
+    tenant = body.get("tenant") or (user.tenants[0] if len(user.tenants) == 1 else "")
+    if tenant not in user.tenants:
+        raise HTTPException(status_code=403, detail="rule tenant is outside your teams")
+    return {**body, "tenant": tenant}
+
+
+def _check_rule_tenant(user: identity.Identity, rule_id: str) -> None:
+    rule = db.row("SELECT config->>'tenant' AS tenant FROM rules WHERE id = %s", (rule_id,))
+    if not rule:
+        raise HTTPException(status_code=404, detail="rule not found")
+    if user.tenant_scoped and rule["tenant"] not in user.tenants:
+        raise HTTPException(status_code=403, detail="rule tenant is outside your teams")
+
+
 @api.get("/rules")
 def list_rules(user: Operator) -> list[dict[str, Any]]:
-    return [_rule_record(item) for item in db.rows(
-        "SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules ORDER BY name")]
+    return [_rule_record(item) for item in db.rows("""
+        SELECT id, name, enabled, config, version, created_by, created_at, updated_at FROM rules
+        WHERE (%s = false OR COALESCE(config->>'tenant', 'default') = ANY(%s)) ORDER BY name
+    """, (user.tenant_scoped, user.tenants))]
 
 
 @api.post("/rules", status_code=201)
 def create_rule(body: dict[str, Any], user: Operator) -> dict[str, Any]:
     try:
-        rule = alerts.validate_rule(body)
+        rule = alerts.validate_rule(_assign_rule_tenant(user, body))
     except alerts.RuleError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     rule_id = "rule_" + secrets.token_hex(12)
@@ -588,8 +651,9 @@ def create_rule(body: dict[str, Any], user: Operator) -> dict[str, Any]:
 
 @api.put("/rules/{rule_id}")
 def update_rule(rule_id: str, body: dict[str, Any], user: Operator) -> dict[str, Any]:
+    _check_rule_tenant(user, rule_id)
     try:
-        rule = alerts.validate_rule(body)
+        rule = alerts.validate_rule(_assign_rule_tenant(user, body))
     except alerts.RuleError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with db.transaction() as conn:
@@ -610,6 +674,7 @@ class EnabledInput(BaseModel):
 
 @api.patch("/rules/{rule_id}")
 def set_rule_enabled(rule_id: str, body: EnabledInput, user: Operator) -> dict[str, Any]:
+    _check_rule_tenant(user, rule_id)
     with db.transaction() as conn:
         if conn.execute("UPDATE rules SET enabled = %s, updated_at = now() WHERE id = %s",
                         (body.enabled, rule_id)).rowcount == 0:
@@ -620,6 +685,7 @@ def set_rule_enabled(rule_id: str, body: EnabledInput, user: Operator) -> dict[s
 
 @api.delete("/rules/{rule_id}", status_code=204)
 def delete_rule(rule_id: str, user: Operator) -> None:
+    _check_rule_tenant(user, rule_id)
     with db.transaction() as conn:
         if conn.execute("DELETE FROM rules WHERE id = %s", (rule_id,)).rowcount == 0:
             raise HTTPException(status_code=404, detail="rule not found")
@@ -630,6 +696,7 @@ class SilenceInput(BaseModel):
     rule_id: str | None = None
     series_key: str | None = Field(default=None, max_length=1000)
     service: str | None = Field(default=None, max_length=200)
+    tenant_id: str | None = Field(default=None, max_length=64)
     starts_at: datetime
     ends_at: datetime
     comment: str = Field(default="", max_length=500)
@@ -639,20 +706,33 @@ class SilenceInput(BaseModel):
 def list_silences(user: Operator) -> list[dict[str, Any]]:
     return db.rows("""
         SELECT s.*, r.name AS rule FROM silences s LEFT JOIN rules r ON r.id = s.rule_id
+        WHERE (%s = false OR COALESCE(s.tenant_id, r.config->>'tenant', 'default') = ANY(%s))
+          AND (%s = false OR COALESCE(s.service, r.config->>'service', '') = ANY(%s))
         ORDER BY s.ends_at DESC LIMIT 1000
-    """)
+    """, (user.tenant_scoped, user.tenants, user.restricted, user.services))
 
 
 @api.post("/silences", status_code=201)
 def create_silence(body: SilenceInput, user: Operator) -> dict[str, Any]:
     if body.ends_at <= body.starts_at:
         raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
+    tenant_id = body.tenant_id
+    if body.rule_id:
+        _check_rule_tenant(user, body.rule_id)
+        rule = db.row("SELECT config->>'tenant' AS tenant FROM rules WHERE id = %s", (body.rule_id,))
+        tenant_id = tenant_id or rule["tenant"]
+    if user.tenant_scoped:
+        tenant_id = tenant_id or (user.tenants[0] if len(user.tenants) == 1 else "")
+        if tenant_id not in user.tenants:
+            raise HTTPException(status_code=403, detail="silence tenant is outside your teams")
+        if body.service and user.restricted and body.service not in user.services:
+            raise HTTPException(status_code=403, detail="silence service is outside your teams")
     silence_id = "silence_" + secrets.token_hex(12)
     with db.transaction() as conn:
         conn.execute("""
-            INSERT INTO silences(id, rule_id, series_key, service, starts_at, ends_at, comment, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """, (silence_id, body.rule_id, body.series_key, body.service, body.starts_at,
+            INSERT INTO silences(id, rule_id, series_key, service, tenant_id, starts_at, ends_at, comment, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, (silence_id, body.rule_id, body.series_key, body.service, tenant_id, body.starts_at,
               body.ends_at, body.comment, user.email))
         db.audit(conn, user.email, "create", "silence", silence_id, body.model_dump(mode="json"))
     return db.row("SELECT * FROM silences WHERE id = %s", (silence_id,))
@@ -660,18 +740,64 @@ def create_silence(body: SilenceInput, user: Operator) -> dict[str, Any]:
 
 @api.delete("/silences/{silence_id}", status_code=204)
 def delete_silence(silence_id: str, user: Operator) -> None:
+    silence = db.row("SELECT tenant_id, service FROM silences WHERE id = %s", (silence_id,))
+    if not silence:
+        raise HTTPException(status_code=404, detail="silence not found")
+    if user.tenant_scoped and silence["tenant_id"] not in user.tenants:
+        raise HTTPException(status_code=403, detail="silence tenant is outside your teams")
+    if user.restricted and silence["service"] and silence["service"] not in user.services:
+        raise HTTPException(status_code=403, detail="silence service is outside your teams")
     with db.transaction() as conn:
-        if conn.execute("DELETE FROM silences WHERE id = %s", (silence_id,)).rowcount == 0:
-            raise HTTPException(status_code=404, detail="silence not found")
+        conn.execute("DELETE FROM silences WHERE id = %s", (silence_id,))
         db.audit(conn, user.email, "delete", "silence", silence_id)
 
 
 @api.get("/outbox")
 def outbox(user: Operator, status: Literal["pending", "delivered", "blocked"] | None = None) -> list[dict[str, Any]]:
     return db.rows("""
-        SELECT id, event_id, destination, status, attempts, next_attempt_at, last_error, created_at, delivered_at
-        FROM outbox WHERE (%s = '' OR status = %s) ORDER BY created_at DESC LIMIT 1000
-    """, (status or "", status or ""))
+        SELECT o.id, o.event_id, o.destination, o.status, o.attempts, o.next_attempt_at,
+               o.last_error, o.created_at, o.delivered_at
+        FROM outbox o JOIN alert_events e ON e.id = o.event_id LEFT JOIN rules r ON r.id = e.rule_id
+        WHERE (%s = '' OR o.status = %s)
+          AND (%s = false OR COALESCE(r.config->>'tenant', 'default') = ANY(%s))
+        ORDER BY o.created_at DESC LIMIT 1000
+    """, (status or "", status or "", user.tenant_scoped, user.tenants))
+
+
+class QuotaInput(BaseModel):
+    requests_per_minute: int = Field(ge=0, le=1000000)
+    bytes_per_day: int = Field(ge=0, le=1099511627776)
+    max_metric_series: int = Field(ge=0, le=100000000)
+
+
+@api.get("/quotas")
+def quotas(user: Admin) -> list[dict[str, Any]]:
+    return db.rows("""
+        SELECT q.*, COALESCE(r.requests, 0) AS requests_this_minute,
+               COALESCE(d.bytes, 0) AS bytes_today,
+               (SELECT count(*) FROM tenant_metric_series s
+                WHERE s.tenant_id = q.tenant_id AND s.last_seen >= now() - interval '24 hours') AS active_series
+        FROM tenant_quotas q
+        LEFT JOIN ingest_rate_buckets r ON r.tenant_id = q.tenant_id AND r.window_start = date_trunc('minute', now())
+        LEFT JOIN ingest_daily_usage d ON d.tenant_id = q.tenant_id AND d.day = CURRENT_DATE
+        ORDER BY q.tenant_id
+    """)
+
+
+@api.put("/quotas/{tenant_id}")
+def set_quota(tenant_id: str, body: QuotaInput, user: Admin) -> dict[str, Any]:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", tenant_id):
+        raise HTTPException(status_code=422, detail="invalid tenant id")
+    with db.transaction() as conn:
+        conn.execute("""
+            INSERT INTO tenant_quotas(tenant_id, requests_per_minute, bytes_per_day, max_metric_series)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (tenant_id) DO UPDATE SET requests_per_minute = EXCLUDED.requests_per_minute,
+                bytes_per_day = EXCLUDED.bytes_per_day, max_metric_series = EXCLUDED.max_metric_series,
+                updated_at = now()
+        """, (tenant_id, body.requests_per_minute, body.bytes_per_day, body.max_metric_series))
+        db.audit(conn, user.email, "set_quota", "tenant", tenant_id, body.model_dump())
+    return {"tenant_id": tenant_id, **body.model_dump()}
 
 
 @api.get("/audit")

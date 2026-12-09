@@ -39,6 +39,7 @@ empty. It is not watched and editing it after bootstrap has no effect.
 | `window_seconds` | yes | Lookback window, 10–86400 seconds. |
 | `cooldown_seconds` | yes | Minimum time between notifications for a series, 0–604800 seconds. |
 | `service` | no | Restrict the measurement to one `service.name`. |
+| `tenant` | no | Tenant to measure; default `default`. Non-admin operators can only use their own tenant IDs. |
 | `group_by` | no | Up to three distinct attribute names. `service` and `service.name` use the normalized service column; other keys read signal then resource attributes. |
 | `for_seconds` | no | How long a new breach must remain present before firing. Default `0`. |
 | `webhook_url` | no | Allowlisted destination for firing and resolution JSON. |

@@ -1,0 +1,80 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  bearertokenauth:
+    scheme: Bearer
+    token: ${env:TRACEMELT_INGEST_TOKEN}
+  file_storage:
+    directory: /var/lib/otelcol/queue
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        max_recv_msg_size_mib: 4
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 100
+    decision_cache:
+      sampled_cache_size: 100000
+      non_sampled_cache_size: 100000
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      # Money paths: instrumentation sets tracemelt.keep=true on checkout, payment
+      # and similar spans. Any trace containing such a span is always retained.
+      - name: money-paths
+        type: string_attribute
+        string_attribute:
+          key: tracemelt.keep
+          values: ["true"]
+      - name: slow-traces
+        type: latency
+        latency:
+          threshold_ms: 250
+      - name: baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: ${env:TRACEMELT_TAIL_SAMPLE_PERCENT}
+  batch:
+    timeout: 5s
+    send_batch_size: 5000
+    send_batch_max_size: 10000
+
+exporters:
+  clickhouse:
+    endpoint: tcp://clickhouse:9000
+    database: ${env:TRACEMELT_CLICKHOUSE_DB}
+    username: ${env:TRACEMELT_CLICKHOUSE_USER}
+    password: ${env:TRACEMELT_CLICKHOUSE_PASSWORD}
+    create_schema: false
+    timeout: 10s
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      queue_size: 5000
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 600s
+
+service:
+  extensions: [health_check, bearertokenauth, file_storage]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [clickhouse]

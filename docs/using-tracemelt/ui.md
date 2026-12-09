@@ -1,11 +1,14 @@
 # Use the web UI
 
 !!! warning "Status: prototype"
-    The login flow and API views are covered by stack smoke tests. There are no
-    automated browser-rendering tests yet.
+    The login flow and API views are covered by stack smoke tests. The React UI
+    also has unit tests and Chrome workflow tests with mocked API contracts.
 
-The UI is static HTML, CSS and JavaScript served by the query API. It makes no
-third-party requests and renders API values as text rather than HTML.
+The UI is a React application built with Vite and served as static assets by the
+query API. It uses shadcn components, TanStack Table and Recharts, with self-hosted
+Mulish typography. It makes no third-party requests and renders API values as text
+rather than HTML. The Docker build compiles the UI automatically. For frontend
+development and verification commands, see `api/ui/README.md` in the repository.
 
 ## Open it
 
@@ -30,9 +33,10 @@ bootstrapped as an admin.
 | Alerts | Current per-series states, firing/resolution/delivery history. Operators also get rule editing, enable/disable, silences and the notification outbox. |
 | Settings | Admins manage global roles, teams, service accounts and the audit log. |
 
-The time range (15m, 1h, 6h, 24h) applies to telemetry and alert history. Main
+The time range (15m, 1h, 6h, 24h, 7d, 90d) applies to telemetry and alert history. Main
 list views refresh every 10 seconds while visible. Rule and settings editors are
-not refreshed underneath an active edit.
+not refreshed underneath an active edit. Coarse or long-range metric queries use
+hourly rollups.
 
 ## Manage alerting
 
@@ -47,11 +51,11 @@ entries contain the mutation and actor but not the token.
 
 ## Teams and visibility
 
-Admins assign exact service names and members to a team. Members who are viewers
-or operators see only the union of their teams' services. Admins remain global.
-A user with no team memberships is unrestricted, so use explicit memberships
-when tenant-like separation is needed. This is service-level visibility, not a
-complete multi-tenant security boundary.
+Admins assign a unique tenant ID, exact service names and members to a team.
+Members who are viewers or operators see only the union of their teams' tenants
+and services. Admins remain global. Users and accounts without a team belong to
+`default`. Ingest rewrites service and tenant metadata from the authenticated
+account, and every query applies the same tenant scope.
 
 ## Limitations
 

@@ -85,7 +85,7 @@ def test_health_needs_no_token(http, fake):
     "/api/logs?trace_id=1%27%20OR%201=1",             # injection attempt
     "/api/logs?limit=1001",
     "/api/logs?limit=0",
-    "/api/logs?since_minutes=10081",
+    "/api/logs?since_minutes=129601",
     f"/api/logs?q={'x' * 201}",
     f"/api/traces?service={'x' * 201}",
     "/api/metrics/gauge",                             # name required
@@ -226,7 +226,8 @@ OIDC_HEADERS = {"X-Tracemelt-Proxy-Auth": "proxy-secret", "X-Forwarded-Email": "
 
 
 def team_identity(monkeypatch, role="viewer", services=None):
-    teams = ({"id": "team-1", "name": "Payments", "role": role, "services": services or ["payments"]},)
+    teams = ({"id": "team-1", "name": "Payments", "tenant_id": "payments", "role": role,
+              "services": services or ["payments"]},)
     monkeypatch.setenv("TRACEMELT_OIDC_PROXY", "1")
     monkeypatch.setenv("TRACEMELT_OIDC_PROXY_SECRET", "proxy-secret")
     monkeypatch.setattr(main.identity, "for_email", lambda email: main.identity.Identity(email, role, teams))
@@ -284,3 +285,34 @@ def test_histogram_rejects_mismatched_bucket_counts(http, monkeypatch):
 
     monkeypatch.setattr(main, "get_client", lambda: HistogramClient())
     assert http.get("/api/metrics/histogram?name=x", headers=AUTH).status_code == 422
+
+
+def test_tenant_scope_is_included_in_clickhouse_queries(http, fake, monkeypatch):
+    team_identity(monkeypatch)
+    assert http.get("/api/logs", headers=OIDC_HEADERS).status_code == 200
+    sql, parameters = fake.calls[0]
+    assert "tracemelt.tenant.id" in sql
+    assert parameters["tenant_scoped"] == 1 and parameters["tenants"] == ["payments"]
+
+
+def test_coarse_gauge_queries_use_hourly_rollups(http, fake):
+    response = http.get("/api/metrics/gauge?name=x&since_minutes=1440&step_seconds=3600", headers=AUTH)
+    assert response.status_code == 200
+    sql, parameters = fake.calls[0]
+    assert "otel_metrics_gauge_hourly" in sql and "sum(ValueSum)" in sql
+
+
+def test_coarse_histogram_queries_use_hourly_rollups(http, monkeypatch):
+    class Empty(FakeClient):
+        def query(self, sql, parameters=None):
+            self.calls.append((sql, parameters))
+            result = FakeResult()
+            result.result_rows = []
+            return result
+
+    client = Empty()
+    monkeypatch.setattr(main, "get_client", lambda: client)
+    response = http.get("/api/metrics/histogram?name=x&step_seconds=3600", headers=AUTH)
+    assert response.status_code == 200
+    sql, parameters = client.calls[0]
+    assert "otel_metrics_histogram_hourly" in sql

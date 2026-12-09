@@ -48,6 +48,7 @@ class Rule:
     window_seconds: int
     cooldown_seconds: int
     service: str = ""
+    tenant: str = "default"
     search: str = ""
     severity: str = ""
     metric: str = ""
@@ -99,6 +100,8 @@ def validate_rule(raw: dict[str, Any]) -> Rule:
         value = getattr(rule, field)
         if not isinstance(value, str) or len(value) > 500:
             raise RuleError(f"{field} must be text of at most 500 characters")
+    if not isinstance(rule.tenant, str) or not _NAME.fullmatch(rule.tenant):
+        raise RuleError("tenant must be a valid tenant id")
     metric_signals = {"metric_avg", "metric_percentage", "histogram_avg", "histogram_quantile"}
     if rule.signal in metric_signals and not rule.metric:
         raise RuleError(f"{rule.signal} needs a metric name")
@@ -167,8 +170,10 @@ def _query(rule: Rule) -> tuple[str, dict[str, Any]]:
     parameters: dict[str, Any] = {
         "window": rule.window_seconds, "service": rule.service, "search": rule.search,
         "severity": rule.severity, "metric": rule.metric, "denominator_metric": rule.denominator_metric,
+        "tenant": rule.tenant,
     }
-    common = "({service:String} = '' OR ServiceName = {service:String})"
+    common = """({service:String} = '' OR ServiceName = {service:String})
+        AND coalesce(nullIf(ResourceAttributes['tracemelt.tenant.id'], ''), 'default') = {tenant:String}"""
     if rule.signal in ("log_count", "error_spans"):
         table = "otel_logs" if rule.signal == "log_count" else "otel_traces"
         groups, group_parameters = _group_expressions(rule, table)
@@ -253,12 +258,14 @@ class Store:
 
     def _measure_quantile(self, rule: Rule) -> list[Measurement]:
         groups, parameters = _group_expressions(rule, "otel_metrics_histogram")
-        parameters.update({"window": rule.window_seconds, "service": rule.service, "metric": rule.metric})
+        parameters.update({"window": rule.window_seconds, "service": rule.service,
+                           "metric": rule.metric, "tenant": rule.tenant})
         select = "SELECT " + (", ".join(groups) + ", " if groups else "") + """
             ExplicitBounds, BucketCounts, Count FROM otel_metrics_histogram
             WHERE TimeUnix >= now() - toIntervalSecond({window:UInt32})
               AND MetricName = {metric:String}
               AND ({service:String} = '' OR ServiceName = {service:String})
+              AND coalesce(nullIf(ResourceAttributes['tracemelt.tenant.id'], ''), 'default') = {tenant:String}
             ORDER BY TimeUnix DESC LIMIT 10000"""
         result = self.client.query(select, parameters=parameters).result_rows
         grouped: dict[tuple[str, ...], dict[str, Any]] = {}

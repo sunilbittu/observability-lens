@@ -7,3 +7,6 @@ __pycache__/
 backups/
 node_modules/
 *.egg-info/
+api/ui/test-results/
+api/ui/playwright-report/
+.impeccable/hook.cache.json

@@ -1,0 +1,34 @@
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+exporters:
+  clickhouse:
+    endpoint: tcp://clickhouse:9000
+    database: ${env:TRACEMELT_CLICKHOUSE_DB}
+    username: ${env:TRACEMELT_CLICKHOUSE_USER}
+    password: ${env:TRACEMELT_CLICKHOUSE_PASSWORD}
+    create_schema: true
+    ttl: ${env:TRACEMELT_RETENTION}
+    cluster_name: ${env:TRACEMELT_CLICKHOUSE_CLUSTER}
+    database_engine:
+      name: Replicated
+      params: "'/clickhouse/databases/otel'"
+    table_engine:
+      name: ReplicatedMergeTree
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [clickhouse]
+    logs:
+      receivers: [otlp]
+      exporters: [clickhouse]
+    metrics:
+      receivers: [otlp]
+      exporters: [clickhouse]

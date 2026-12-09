@@ -1,7 +1,7 @@
 # Configuration reference
 
 !!! warning "Status: prototype"
-    Describes the Phase 2 single-node Compose stack and Helm chart. No tagged
+    Describes the Phase 3 Compose stack and Helm chart. No tagged
     release exists.
 
 ## Ports
@@ -39,7 +39,12 @@ The file is ignored by git. Nothing has a default password.
 | `TRACEMELT_POSTGRES_HOST`, `TRACEMELT_POSTGRES_PORT` | `postgres`, `5432` | Connection location used by API, alerts and ingest-auth. |
 | `TRACEMELT_BACKUP_PASSWORD` | generated | Letters/digits password for the ClickHouse zip. |
 | `TRACEMELT_API_TOKEN` | generated | Legacy non-OIDC test identity; rejected by the external OIDC edge. |
-| `TRACEMELT_RETENTION` | `72h` | Telemetry TTL when exporter tables are created; later edits do not alter existing tables. |
+| `TRACEMELT_RETENTION` | `72h` | Initial exporter TTL; storage-init replaces it with the tiered policy below. |
+| `TRACEMELT_TELEMETRY_TTL_DAYS` | `90` | Raw telemetry expiration. |
+| `TRACEMELT_HOT_HOURS` | `24` | Age before rows move to the cold volume. |
+| `TRACEMELT_DOWNSAMPLE_TTL_DAYS` | `365` | Hourly rollup retention. |
+| `TRACEMELT_TABLE_ENGINE` | `MergeTree` | Use `ReplicatedMergeTree` for HA. |
+| `TRACEMELT_TAIL_SAMPLE_PERCENT` | `100` | Baseline whole-trace retention; errors, slow traces and traces with a `tracemelt.keep=true` span are always kept. |
 | `TRACEMELT_BIND` | `127.0.0.1` | Host address for OTLP ports. |
 | `TRACEMELT_OTLP_GRPC_PORT`, `TRACEMELT_OTLP_HTTP_PORT` | `4317`, `4318` | Host OTLP ports. |
 | `TRACEMELT_COLLECTOR_HEALTH_PORT` | `13133` | Host collector health port. |
@@ -108,9 +113,12 @@ alert_states, alert_events, silences, outbox and audit_log. See
   can lose it. Outages beyond the 10-minute export retry bound drop batches.
 - A collector first started while ClickHouse is down can leave the optional log
   `EventName` column empty until restarted with ClickHouse available.
-- Service-account names do not constrain OTLP `service.name` resource labels.
-- Team visibility is exact service-name filtering, not full multi-tenancy.
+- Managed account names replace `service.name`; tenant IDs are authenticated at
+  the gateway. Admins and the `default` tenant still need careful review.
+- Team service lists and quotas are exact, not a full capacity scheduler or
+  arbitrary OpenTelemetry policy engine.
 - External OIDC compatibility is not verified by this repository.
 - Backups are manual and local; live cutover restore is not tested.
-- Postgres, ClickHouse and persistent collector storage are not highly available.
+- Built-in Postgres and local Dex are not highly available. ClickHouse HA is
+  optional and must be enabled explicitly.
 - Development TLS has no automatic rotation or mutual TLS.

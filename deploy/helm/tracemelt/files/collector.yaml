@@ -11,16 +11,20 @@ extensions:
     directory: /var/lib/otelcol/queue
 
 receivers:
-  otlp:
+  otlp/http:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        max_request_body_size: 4194304
+        include_metadata: true
+        auth:
+          authenticator: bearertokenauth
+  otlp/grpc:
     protocols:
       grpc:
         endpoint: 0.0.0.0:4317
         max_recv_msg_size_mib: 4
-        auth:
-          authenticator: bearertokenauth
-      http:
-        endpoint: 0.0.0.0:4318
-        max_request_body_size: 4194304
+        include_metadata: true
         auth:
           authenticator: bearertokenauth
 
@@ -52,6 +56,32 @@ processors:
     timeout: 5s
     send_batch_size: 5000
     send_batch_max_size: 10000
+
+  resource/tenant_http:
+    attributes:
+      - key: tracemelt.tenant.id
+        from_context: metadata.X-Tracemelt-Tenant
+        default_value: default
+        action: upsert
+      - key: service.name
+        from_context: metadata.X-Tracemelt-Service
+        default_value: unknown_service
+        action: upsert
+  resource/tenant_grpc:
+    attributes:
+      - key: tracemelt.tenant.id
+        from_context: metadata.x-tracemelt-tenant
+        default_value: default
+        action: upsert
+      - key: service.name
+        from_context: metadata.x-tracemelt-service
+        default_value: unknown_service
+        action: upsert
+  resource/internal:
+    attributes:
+      - key: tracemelt.tenant.id
+        value: default
+        action: upsert
 
   # Default data protection. Attribute values are masked when the key looks sensitive,
   # and card numbers and bearer tokens are masked wherever they appear in an attribute
@@ -86,6 +116,35 @@ exporters:
       initial_interval: 5s
       max_interval: 30s
       max_elapsed_time: 600s
+  load_balancing:
+    routing_key: traceID
+    timeout: 10s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 600s
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      queue_size: 5000
+    protocol:
+      otlp:
+        tls:
+          insecure: true
+        auth:
+          authenticator: bearertokenauth
+        sending_queue:
+          enabled: true
+        retry_on_failure:
+          enabled: true
+          initial_interval: 5s
+          max_interval: 30s
+          max_elapsed_time: 600s
+    resolver:
+      static:
+        hostnames:
+          - tail-sampler
 
 service:
   extensions: [health_check, bearertokenauth, file_storage]
@@ -99,15 +158,31 @@ service:
                 host: 127.0.0.1
                 port: 8888
   pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [memory_limiter, redaction, batch]
+    traces/http:
+      receivers: [otlp/http]
+      processors: [memory_limiter, resource/tenant_http, redaction, batch]
+      exporters: [load_balancing]
+    traces/grpc:
+      receivers: [otlp/grpc]
+      processors: [memory_limiter, resource/tenant_grpc, redaction, batch]
+      exporters: [load_balancing]
+    logs/http:
+      receivers: [otlp/http]
+      processors: [memory_limiter, resource/tenant_http, redaction, batch]
       exporters: [clickhouse]
-    logs:
-      receivers: [otlp]
-      processors: [memory_limiter, redaction, batch]
+    logs/grpc:
+      receivers: [otlp/grpc]
+      processors: [memory_limiter, resource/tenant_grpc, redaction, batch]
       exporters: [clickhouse]
-    metrics:
-      receivers: [otlp, prometheus/self]
-      processors: [memory_limiter, redaction, batch]
+    metrics/http:
+      receivers: [otlp/http]
+      processors: [memory_limiter, resource/tenant_http, redaction, batch]
+      exporters: [clickhouse]
+    metrics/grpc:
+      receivers: [otlp/grpc]
+      processors: [memory_limiter, resource/tenant_grpc, redaction, batch]
+      exporters: [clickhouse]
+    metrics/internal:
+      receivers: [prometheus/self]
+      processors: [memory_limiter, resource/internal, redaction, batch]
       exporters: [clickhouse]

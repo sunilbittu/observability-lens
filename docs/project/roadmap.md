@@ -78,11 +78,17 @@ mobile browser checks covered histogram and administration views.
 
 ## Phase 3: scale and enterprise
 
-State: planned.
+State: in progress.
 
-Scope: highly available ClickHouse, collector gateway replicas, downsampling,
-tiered storage, multi-tenancy, quotas, tail sampling, cardinality controls and
-migration guides.
+Implemented scope: replicated ClickHouse and Keeper, per-pod collector gateway
+and tail-sampler queues, consistent-hash trace routing, hourly gauge/histogram
+rollups, hot/cold TTLs, enforced tenant identity and scoped queries, persistent
+request/byte/series quotas, cardinality controls, HA Helm configuration, an
+isolated replication test, and Phase 3 migration guides. Acceptance (`scripts/phase3-test.sh`, `scripts/ha-test.sh`) passes locally, including
+money-path sampling and gRPC quotas. A retention cost model and migration
+guides are published. Not yet built: fleet management and compliance audit
+controls beyond the existing audit log; the Helm chart has not been linted in
+CI here (no `helm` binary locally).
 
 ## Related
 

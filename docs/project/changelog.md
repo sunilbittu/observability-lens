@@ -8,8 +8,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- OTLP gRPC ingest stopped listening because `ingest-auth` discarded its `grpc.Server`
+  reference; the gRPC quota path was unreachable.
+
 ### Added
 
+- Phase 3 multi-tenancy: authenticated tenant metadata on every signal,
+  tenant-scoped telemetry and alert administration, and default-tenant migration.
+- Persistent per-tenant request, daily-byte and active-metric-series quotas for
+  OTLP HTTP and gRPC, with transactional new-series admission and 429/backpressure.
+- Money-path tail policy: traces with a `tracemelt.keep=true` span are always kept.
+- Retention cost model and migration guides (Grafana, SigNoz, Datadog, ELK).
+- Dedicated tail-sampling tier with trace-ID consistent-hash routing, per-pod
+  persistent queues, and error/latency/baseline policies.
+- Hourly gauge and histogram rollups, bounded historical backfill, 7d/90d UI
+  ranges, and hot/cold ClickHouse retention.
+- Optional three-replica ClickHouse with three-node Keeper, Replicated database
+  and tables, headless service discovery, and isolated failover testing.
+- Multi-tenancy, scaling and Phase 3 migration guides.
 - Phase 2 application state in Postgres: transactional migrations, managed
   rules, per-series incidents, silences, durable notification outbox and audit.
 - Viewer/operator/admin RBAC, team service scopes, and managed service accounts

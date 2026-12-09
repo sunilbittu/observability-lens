@@ -136,6 +136,50 @@ MIGRATIONS = [
         CREATE INDEX audit_log_created ON audit_log(created_at DESC);
     """),
     (2, "ALTER TABLE users ALTER COLUMN role SET DEFAULT 'viewer'"),
+    (3, """
+        ALTER TABLE teams ADD COLUMN tenant_id TEXT;
+        UPDATE teams SET tenant_id = 'tenant_' || id WHERE tenant_id IS NULL;
+        ALTER TABLE teams ALTER COLUMN tenant_id SET NOT NULL;
+        ALTER TABLE teams ADD CONSTRAINT teams_tenant_id_unique UNIQUE (tenant_id);
+        ALTER TABLE silences ADD COLUMN tenant_id TEXT;
+
+        CREATE TABLE tenant_quotas (
+            tenant_id TEXT PRIMARY KEY,
+            requests_per_minute INTEGER NOT NULL DEFAULT 600 CHECK (requests_per_minute >= 0),
+            bytes_per_day BIGINT NOT NULL DEFAULT 1073741824 CHECK (bytes_per_day >= 0),
+            max_metric_series INTEGER NOT NULL DEFAULT 10000 CHECK (max_metric_series >= 0),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        INSERT INTO tenant_quotas(tenant_id) VALUES ('default');
+
+        CREATE TABLE ingest_rate_buckets (
+            tenant_id TEXT NOT NULL,
+            window_start TIMESTAMPTZ NOT NULL,
+            requests BIGINT NOT NULL,
+            PRIMARY KEY (tenant_id, window_start)
+        );
+
+        CREATE TABLE ingest_daily_usage (
+            tenant_id TEXT NOT NULL,
+            day DATE NOT NULL,
+            bytes BIGINT NOT NULL,
+            PRIMARY KEY (tenant_id, day)
+        );
+
+        CREATE TABLE tenant_metric_series (
+            tenant_id TEXT NOT NULL,
+            series_hash TEXT NOT NULL,
+            metric_name TEXT NOT NULL,
+            first_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+            last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, series_hash)
+        );
+        CREATE INDEX tenant_metric_series_active ON tenant_metric_series(tenant_id, last_seen);
+
+        UPDATE rules SET config = jsonb_set(config, '{tenant}', '"default"', true)
+        WHERE config->>'tenant' IS NULL;
+    """),
+    (4, "ALTER TABLE silences ADD COLUMN IF NOT EXISTS tenant_id TEXT"),
 ]
 
 
@@ -246,6 +290,10 @@ def bootstrap() -> None:
                 INSERT INTO service_accounts(id, name, token_hash)
                 VALUES (%s, %s, %s) ON CONFLICT (name) DO NOTHING
             """, ("sa_" + secrets.token_hex(12), name, token_hash(token)))
+        conn.execute("""
+            INSERT INTO tenant_quotas(tenant_id) SELECT tenant_id FROM teams
+            ON CONFLICT (tenant_id) DO NOTHING
+        """)
         _bootstrap_rules(conn)
 
 

@@ -1,0 +1,49 @@
+name: tracemelt-ha-test
+services:
+  keeper:
+    image: clickhouse/clickhouse-server:26.8.48.11
+    command: ["clickhouse", "keeper", "--config=/etc/clickhouse-keeper/keeper.xml"]
+    volumes:
+      - ./keeper.xml:/etc/clickhouse-keeper/keeper.xml:ro
+      - keeper-data:/var/lib/clickhouse-keeper
+  ch1:
+    image: clickhouse/clickhouse-server:26.8.48.11
+    environment:
+      CLICKHOUSE_USER: tracemelt
+      CLICKHOUSE_PASSWORD: ha-test-only
+    networks:
+      default:
+        aliases: [clickhouse]
+    volumes:
+      - ./replica.xml:/etc/clickhouse-server/config.d/ha.xml:ro
+      - ch1-data:/var/lib/clickhouse
+    depends_on: [keeper]
+  ch2:
+    image: clickhouse/clickhouse-server:26.8.48.11
+    environment:
+      CLICKHOUSE_USER: tracemelt
+      CLICKHOUSE_PASSWORD: ha-test-only
+    volumes:
+      - ./replica.xml:/etc/clickhouse-server/config.d/ha.xml:ro
+      - ch2-data:/var/lib/clickhouse
+    depends_on: [keeper]
+  schema-init:
+    build: ../collector/schema-init
+    image: tracemelt/schema-init:0.166.0
+    environment:
+      TRACEMELT_CLICKHOUSE_DB: otel
+      TRACEMELT_CLICKHOUSE_USER: tracemelt
+      TRACEMELT_CLICKHOUSE_PASSWORD: ha-test-only
+      TRACEMELT_RETENTION: 72h
+      TRACEMELT_CLICKHOUSE_CLUSTER: tracemelt
+    volumes:
+      - ../helm/tracemelt/files/schema-init-ha.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      - ch1
+      - ch2
+      - keeper
+    restart: "no"
+volumes:
+  keeper-data:
+  ch1-data:
+  ch2-data:

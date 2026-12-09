@@ -1,8 +1,9 @@
 # tracemelt
 
 **Status: prototype.** OTLP ingest into ClickHouse, a query and management API,
-a web UI, Postgres-backed alerting/RBAC, a Helm chart and Node.js and Python
-SDKs exist. The SDKs are in `sdk/` and are not published to npm or PyPI.
+a web UI, Postgres-backed alerting/RBAC, multi-tenant quotas, tail sampling,
+downsampling, optional replicated ClickHouse, a Helm chart and Node.js and
+Python SDKs exist. The SDKs are in `sdk/` and are not published to npm or PyPI.
 
 tracemelt is a planned open-source, OpenTelemetry-native observability
 platform for metrics, events, logs and traces. OTLP is the ingest contract.

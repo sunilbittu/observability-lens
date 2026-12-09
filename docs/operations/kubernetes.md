@@ -1,10 +1,10 @@
 # Kubernetes with Helm
 
 !!! warning "Status: prototype"
-    The chart is rendered and linted in CI. It is not a highly available deployment:
-    Postgres, ClickHouse and the collector queue each use one persistent volume.
+    Standard and HA charts are rendered and linted in CI. Built-in Postgres is
+    still a single instance; HA ClickHouse is optional.
 
-The chart in `deploy/helm/tracemelt` deploys the complete Phase 2 stack. It uses
+The chart in `deploy/helm/tracemelt` deploys the complete Phase 3 stack. It uses
 an external OIDC provider; use Docker Compose for the local Dex development flow.
 
 ## Prerequisites
@@ -79,8 +79,11 @@ backend-protocol annotation to HTTPS as appropriate.
 - `healthMonitor.storage` holds outage notification cooldown state.
 - `replicaCount` scales stateless API, OIDC, ingest-auth, alert and edge pods.
   Alert transitions use Postgres advisory locks; outbox claims use row locks.
-- Keep Postgres, ClickHouse, collector and health-monitor at one replica. Their
-  present storage and schema shape does not provide clustered high availability.
+- `collector.replicas` and `tailSampling.replicas` scale per-pod queues and trace
+  routing. Keep Postgres and health-monitor at one replica.
+- `highAvailability.enabled=true` creates three ClickHouse replicas, three
+  Keeper nodes and Replicated tables. `storage.coldStorage` adds each replica's
+  cold PVC. See [Scaling and retention](scaling.md).
 
 ## Upgrade
 

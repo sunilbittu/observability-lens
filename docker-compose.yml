@@ -59,11 +59,13 @@ services:
     # No published ports: ClickHouse is reachable only on the compose network.
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-cold:/var/lib/clickhouse/cold
       - ./deploy/clickhouse/reader.xml:/etc/clickhouse-server/users.d/tracemelt-reader.xml:ro
       - ./deploy/clickhouse/alert.xml:/etc/clickhouse-server/users.d/tracemelt-alert.xml:ro
       - ./deploy/clickhouse/writer.xml:/etc/clickhouse-server/users.d/tracemelt-writer.xml:ro
       - ./deploy/clickhouse/metrics.xml:/etc/clickhouse-server/config.d/tracemelt-metrics.xml:ro
       - ./deploy/clickhouse/backups.xml:/etc/clickhouse-server/config.d/tracemelt-backups.xml:ro
+      - ./deploy/clickhouse/tiering.xml:/etc/clickhouse-server/config.d/tracemelt-tiering.xml:ro
     ulimits:
       nofile:
         soft: 262144
@@ -82,6 +84,12 @@ services:
     command: ["chown", "-R", "10001:10001", "/var/lib/otelcol/queue"]
     volumes:
       - collector-queue:/var/lib/otelcol/queue
+
+  tail-sampler-queue-init:
+    image: busybox:1.37.0
+    command: ["chown", "-R", "10001:10001", "/var/lib/otelcol/queue"]
+    volumes:
+      - tail-sampler-queue:/var/lib/otelcol/queue
 
   health-monitor-init:
     image: busybox:1.37.0
@@ -102,6 +110,25 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
+
+  storage-init:
+    build: ./api
+    image: tracemelt/api:dev
+    command: ["python", "-m", "app.storage"]
+    environment:
+      TRACEMELT_CLICKHOUSE_HOST: clickhouse
+      TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
+      TRACEMELT_CLICKHOUSE_USER: ${TRACEMELT_CLICKHOUSE_USER:?run scripts/init-env.sh}
+      TRACEMELT_CLICKHOUSE_PASSWORD: ${TRACEMELT_CLICKHOUSE_PASSWORD:?run scripts/init-env.sh}
+      TRACEMELT_TELEMETRY_TTL_DAYS: ${TRACEMELT_TELEMETRY_TTL_DAYS:-90}
+      TRACEMELT_HOT_HOURS: ${TRACEMELT_HOT_HOURS:-24}
+      TRACEMELT_DOWNSAMPLE_TTL_DAYS: ${TRACEMELT_DOWNSAMPLE_TTL_DAYS:-365}
+      TRACEMELT_TABLE_ENGINE: ${TRACEMELT_TABLE_ENGINE:-MergeTree}
+    read_only: true
+    depends_on:
+      schema-init:
+        condition: service_completed_successfully
+    restart: "no"
 
   collector:
     image: otel/opentelemetry-collector-contrib:0.166.0
@@ -126,6 +153,33 @@ services:
         condition: service_completed_successfully
       schema-init:
         condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      tail-sampler:
+        condition: service_started
+    restart: unless-stopped
+
+  tail-sampler:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
+      TRACEMELT_CLICKHOUSE_DB: ${TRACEMELT_CLICKHOUSE_DB:-otel}
+      TRACEMELT_CLICKHOUSE_USER: tracemelt_writer
+      TRACEMELT_CLICKHOUSE_PASSWORD: ${TRACEMELT_CLICKHOUSE_WRITER_PASSWORD:?run scripts/init-edge.sh}
+      TRACEMELT_TAIL_SAMPLE_PERCENT: ${TRACEMELT_TAIL_SAMPLE_PERCENT:-100}
+      GOMEMLIMIT: 400MiB
+    mem_limit: 512m
+    volumes:
+      - ./deploy/collector/tail-sampler.yaml:/etc/otelcol/config.yaml:ro
+      - tail-sampler-queue:/var/lib/otelcol/queue
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      schema-init:
+        condition: service_completed_successfully
+      tail-sampler-queue-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   ingest-auth:
@@ -134,7 +188,8 @@ services:
     command: ["python", "-m", "app.ingest_auth"]
     environment:
       <<: *postgres-environment
-    mem_limit: 64m
+      TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
+    mem_limit: 128m
     read_only: true
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
@@ -149,7 +204,6 @@ services:
   edge:
     image: nginx:1.29.0-alpine
     environment:
-      TRACEMELT_INGEST_TOKEN: ${TRACEMELT_INGEST_TOKEN:?run scripts/init-env.sh}
       TRACEMELT_INGEST_RATE_PER_MINUTE: ${TRACEMELT_INGEST_RATE_PER_MINUTE:-300}
       TRACEMELT_INGEST_RATE_BURST: ${TRACEMELT_INGEST_RATE_BURST:-50}
       TRACEMELT_OIDC_PROXY_SECRET: ${TRACEMELT_OIDC_PROXY_SECRET:?run scripts/init-edge.sh}
@@ -282,6 +336,8 @@ services:
         condition: service_healthy
       db-init:
         condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   alerts:
@@ -307,6 +363,8 @@ services:
       schema-init:
         condition: service_completed_successfully
       db-init:
+        condition: service_completed_successfully
+      storage-init:
         condition: service_completed_successfully
     restart: unless-stopped
 
@@ -378,7 +436,9 @@ services:
 volumes:
   postgres-data:
   clickhouse-data:
+  clickhouse-cold:
   collector-queue:
+  tail-sampler-queue:
   health-monitor-data:
   dex-config:
   dex-data:

@@ -50,8 +50,9 @@ class RuleState:
                   AND (rule_id IS NULL OR rule_id = %s)
                   AND (series_key IS NULL OR series_key = %s)
                   AND (service IS NULL OR service = %s)
+                  AND (tenant_id IS NULL OR tenant_id = %s)
                 LIMIT 1
-            """, (now, now, self.rule_id, measurement.key, rule.service)).fetchone() is not None
+            """, (now, now, self.rule_id, measurement.key, rule.service, rule.tenant)).fetchone() is not None
             detail = _payload(rule, measurement, "fired" if breached else "resolved", "", now)["text"]
             status = current[3] if current else "ok"
             pending_since = current[5] if current else None
