@@ -1744,7 +1744,7 @@
 <p class="admonition-title">Status: prototype</p>
 <p>Verified on 2026-12-07 with Node.js 24.16 and Python 3.12: 28 Node tests,
 31 Python tests, and a run of each against the local stack. The Node.js
-package is on npm (<code>tracemelt</code> 0.1.0); the Python package is not on PyPI.
+packages are published as <code>tracemelt</code> 0.1.0 on npm and PyPI.
 Applies to: <code>dev</code>.</p>
 </div>
 <p>Each SDK is a thin wrapper over the upstream OpenTelemetry SDK. It configures
@@ -1752,8 +1752,7 @@ OTLP/HTTP export to a tracemelt collector and adds four helpers. Everything
 the upstream SDK and its instrumentations offer still works, because the
 wrapper registers the standard global providers.</p>
 <h2 id="install">Install</h2>
-<p>The Node.js package is published on npm. The Python package is not on PyPI, so
-install it from a checkout of this repository.
+<p>Both packages are published as <code>tracemelt</code> 0.1.0: on npm and on PyPI.
 Node.js 22.15 or newer is required, because the upstream OpenTelemetry
 packages require it. Python 3.10 or newer is required.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Node.js</label><label for="__tabbed_1_2">Python</label></div>
@@ -1763,13 +1762,12 @@ packages require it. Python 3.10 or newer is required.</p>
 </code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>/path/to/observability-lens/sdk/python
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>tracemelt
 </code></pre></div>
 </div>
 </div>
 </div>
-<p><code>tracemelt@0.1.0</code> was published to npm on 2026-12-09. The name <code>tracemelt</code> on
-PyPI was unclaimed on 2026-11-28 and nothing has been published under it.</p>
+<p><code>tracemelt</code> 0.1.0 was published to npm and to PyPI on 2026-12-09.</p>
 <h2 id="run-an-application">Run an application</h2>
 <p>Set the endpoint, a named token and the CA, then start the application through
 the SDK. The examples use the <code>storefront</code> credential; use a different token
