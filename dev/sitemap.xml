@@ -2,74 +2,110 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/alerting/rules/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/api/query-api/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/getting-started/quickstart/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/instrumentation/sdks/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/migrating/</loc>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/backup-and-restore/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/ingest-security/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/kubernetes/</loc>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/multi-tenancy/</loc>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/oidc/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/phase-3-migration/</loc>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/retention-cost-model/</loc>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/scaling/</loc>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/operations/self-observability/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/operations/upgrades/</loc>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/changelog/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/roadmap/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0001-schema-init-job/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0002-alert-rules-file/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0003-clickhouse-outage-monitor/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0004-ingest-edge/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0005-oidc-proxy/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0006-postgres-application-state/</loc>
+         <lastmod>2026-12-09</lastmod>
+    </url>
+    <url>
+         <loc>https://sunilbittu.github.io/observability-lens/dev/project/adr/0007-scale-and-tenancy/</loc>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/reference/configuration/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
     <url>
          <loc>https://sunilbittu.github.io/observability-lens/dev/using-tracemelt/ui/</loc>
-         <lastmod>2026-12-07</lastmod>
+         <lastmod>2026-12-09</lastmod>
     </url>
 </urlset>

@@ -76,7 +76,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#alert-rules-reference" class="md-skip">
+        <a href="#alert-rules-and-delivery" class="md-skip">
           Skip to content
         </a>
       
@@ -630,17 +630,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#limitations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Limitations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#rule-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -652,10 +641,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#apply-a-change" class="md-nav__link">
+  <a href="#signals" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Apply a change
+        Signals
       
     </span>
   </a>
@@ -663,10 +652,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tuning" class="md-nav__link">
+  <a href="#state-deduplication-and-resolution" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tuning
+        State, deduplication and resolution
       
     </span>
   </a>
@@ -674,38 +663,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#webhooks" class="md-nav__link">
+  <a href="#durable-webhooks" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Webhooks
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Webhooks">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#where-webhooks-may-go" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Where webhooks may go
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-is-recorded" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What is recorded
+        Durable webhooks
       
     </span>
   </a>
@@ -713,10 +674,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related" class="md-nav__link">
+  <a href="#remaining-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related
+        Remaining limitations
       
     </span>
   </a>
@@ -898,6 +859,174 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kubernetes with Helm
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/upgrades/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrades
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/multi-tenancy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-tenancy and quotas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/scaling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scaling and retention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/retention-cost-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Retention cost model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/phase-3-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Phase 3 migration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -930,7 +1059,7 @@
   <span class="md-ellipsis">
     
   
-    Reference
+    Migrating
   
 
     
@@ -943,6 +1072,88 @@
         
         <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migrating
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    To Tracemelt
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1030,10 +1241,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
         
           
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
             
   
   
@@ -1051,8 +1262,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1258,6 +1469,62 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0006-postgres-application-state/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0006: Postgres application state
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../project/adr/0007-scale-and-tenancy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR 0007: Scale and tenancy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1292,17 +1559,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#limitations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Limitations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#rule-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1314,10 +1570,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#apply-a-change" class="md-nav__link">
+  <a href="#signals" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Apply a change
+        Signals
       
     </span>
   </a>
@@ -1325,10 +1581,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tuning" class="md-nav__link">
+  <a href="#state-deduplication-and-resolution" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tuning
+        State, deduplication and resolution
       
     </span>
   </a>
@@ -1336,38 +1592,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#webhooks" class="md-nav__link">
+  <a href="#durable-webhooks" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Webhooks
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Webhooks">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#where-webhooks-may-go" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Where webhooks may go
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-is-recorded" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What is recorded
+        Durable webhooks
       
     </span>
   </a>
@@ -1375,10 +1603,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#related" class="md-nav__link">
+  <a href="#remaining-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Related
+        Remaining limitations
       
     </span>
   </a>
@@ -1405,56 +1633,32 @@
   
 
 
-<h1 id="alert-rules-reference">Alert rules reference</h1>
+<h1 id="alert-rules-and-delivery">Alert rules and delivery</h1>
 <div class="admonition warning">
 <p class="admonition-title">Status: prototype</p>
-<p>Verified on 2026-12-07 by <code>scripts/smoke.sh</code> and the unit tests in
-<code>api/tests/test_alerts.py</code>. Read the limitations on this page before
-relying on an alert. Applies to: <code>dev</code>.</p>
+<p>Rules, incidents, silences and delivery state live in Postgres. Histogram
+percentiles are bucket estimates, not raw-sample quantiles.</p>
 </div>
-<p>The alert engine is the <code>alerts</code> service. Every 30 seconds it evaluates the
-rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
-<code>alert_events</code> table. A rule can also POST to a webhook.</p>
-<h2 id="limitations">Limitations</h2>
-<p>These are the ways this prototype can mislead you.</p>
-<ul>
-<li><strong>Four signals only.</strong> <code>log_count</code>, <code>error_spans</code>, <code>metric_avg</code> and
-  <code>metric_percentage</code>. There is no max, min, rate, general ratio or percentile.</li>
-<li><strong><code>metric_avg</code> is an average of gauge data points.</strong> It cannot see one hot
-  instance behind a healthy average. Without <code>service</code> it averages across
-  every service. It does not work on counters or histograms. It is not a
-  percentile and must not be read as one.</li>
-<li><strong><code>metric_percentage</code> averages each gauge independently before dividing.</strong>
-  It is not a per-series ratio. Missing input data or a zero denominator
-  returns <code>no_data</code>.</li>
-<li><strong>No per-series alerting.</strong> One rule produces one value. You cannot alert
-  per pod, node or GPU.</li>
-<li><strong>No resolution.</strong> A rule fires and then stays silent for its cooldown.
-  Nothing tells you the condition has cleared.</li>
-<li><strong>No "for" duration.</strong> A rule fires the first time its window breaches.</li>
-<li><strong>One webhook attempt.</strong> A failed delivery is recorded and never retried.</li>
-<li><strong>A metric with no data does not fire.</strong> A service that stops reporting is
-  not detected.</li>
-<li><strong>The rule engine cannot report a ClickHouse outage itself.</strong> It reads from
-  ClickHouse, so no rule is evaluated while ClickHouse is down. The separate
-  <code>health-monitor</code> service sends outage webhooks; these do not appear in the
-  Alerts UI. See <a href="../../operations/self-observability/#clickhouse-outage-monitor">self-observability</a>.</li>
-<li><strong>Run one instance.</strong> Two <code>alerts</code> containers would both fire.</li>
-<li><strong>Rules are a file.</strong> Changing them needs a restart, and there is no audit
-  trail of edits. There are no silences.</li>
-<li><strong>Slow webhooks delay evaluation.</strong> Rules run one after another, and each
-  delivery can wait up to 5 seconds.</li>
-</ul>
+<p>Operators and admins can manage alerting in the <strong>Alerts</strong> view or through
+<code>/api/rules</code>, <code>/api/silences</code> and <code>/api/outbox</code>. Changes take effect on the next
+evaluation pass; no restart is needed. Every mutation is audited.</p>
+<p><code>deploy/alerts/rules.toml</code> is imported by <code>db-init</code> only when the rules table is
+empty. It is not watched and editing it after bootstrap has no effect.</p>
 <h2 id="rule-fields">Rule fields</h2>
-<div class="highlight"><pre><span></span><code><span class="k">[[rule]]</span>
-<span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"payments-failed-spans"</span>
-<span class="n">signal</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"error_spans"</span>
-<span class="n">service</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"payments"</span>
-<span class="n">comparator</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"&gt;"</span>
-<span class="n">threshold</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5</span>
-<span class="n">window_seconds</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">60</span>
-<span class="n">cooldown_seconds</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">300</span>
-<span class="n">webhook_url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"http://webhook-sink:8080/alerts"</span>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"payments-latency"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"signal"</span><span class="p">:</span><span class="w"> </span><span class="s2">"histogram_quantile"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"service"</span><span class="p">:</span><span class="w"> </span><span class="s2">"payments"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"metric"</span><span class="p">:</span><span class="w"> </span><span class="s2">"checkout.latency"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"quantile"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.95</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"group_by"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"service"</span><span class="p">,</span><span class="w"> </span><span class="s2">"host.name"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"comparator"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&gt;"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"threshold"</span><span class="p">:</span><span class="w"> </span><span class="mi">250</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"window_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">300</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"for_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">60</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"cooldown_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">300</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"webhook_url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://hooks.example.com/tracemelt"</span>
+<span class="p">}</span>
 </code></pre></div>
 <table>
 <thead>
@@ -1468,12 +1672,12 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <tr>
 <td><code>name</code></td>
 <td>yes</td>
-<td>Unique. 1 to 64 characters of <code>a-z</code>, <code>0-9</code>, dot, dash, underscore.</td>
+<td>Unique; 1–64 lowercase letters, digits, dot, dash or underscore.</td>
 </tr>
 <tr>
 <td><code>signal</code></td>
 <td>yes</td>
-<td><code>log_count</code>, <code>error_spans</code>, <code>metric_avg</code> or <code>metric_percentage</code>.</td>
+<td>One of the six signals below.</td>
 </tr>
 <tr>
 <td><code>comparator</code></td>
@@ -1483,184 +1687,156 @@ rules in <code>deploy/alerts/rules.toml</code> and records what fired in the
 <tr>
 <td><code>threshold</code></td>
 <td>yes</td>
-<td>Number the measured value is compared with. Percentage rules use 0 to 100.</td>
+<td>Finite number compared with each measured series.</td>
 </tr>
 <tr>
 <td><code>window_seconds</code></td>
 <td>yes</td>
-<td>How far back to measure, 10 to 86400.</td>
+<td>Lookback window, 10–86400 seconds.</td>
 </tr>
 <tr>
 <td><code>cooldown_seconds</code></td>
 <td>yes</td>
-<td>Minimum time between two firings, 0 to 604800.</td>
+<td>Minimum time between notifications for a series, 0–604800 seconds.</td>
 </tr>
 <tr>
 <td><code>service</code></td>
 <td>no</td>
-<td>Limit the rule to one <code>service.name</code>.</td>
+<td>Restrict the measurement to one <code>service.name</code>.</td>
 </tr>
 <tr>
-<td><code>search</code></td>
-<td><code>log_count</code> only</td>
-<td>Case-insensitive text the log body must contain.</td>
+<td><code>tenant</code></td>
+<td>no</td>
+<td>Tenant to measure; default <code>default</code>. Non-admin operators can only use their own tenant IDs.</td>
 </tr>
 <tr>
-<td><code>severity</code></td>
-<td><code>log_count</code> only</td>
-<td>Severity text the record must have, for example <code>ERROR</code>.</td>
+<td><code>group_by</code></td>
+<td>no</td>
+<td>Up to three distinct attribute names. <code>service</code> and <code>service.name</code> use the normalized service column; other keys read signal then resource attributes.</td>
 </tr>
 <tr>
-<td><code>metric</code></td>
-<td><code>metric_avg</code> and <code>metric_percentage</code> only, required</td>
-<td>Gauge metric name; the numerator for a percentage.</td>
-</tr>
-<tr>
-<td><code>denominator_metric</code></td>
-<td><code>metric_percentage</code> only, required</td>
-<td>Gauge metric name for the denominator.</td>
+<td><code>for_seconds</code></td>
+<td>no</td>
+<td>How long a new breach must remain present before firing. Default <code>0</code>.</td>
 </tr>
 <tr>
 <td><code>webhook_url</code></td>
 <td>no</td>
-<td>Where to POST when the rule fires.</td>
+<td>Allowlisted destination for firing and resolution JSON.</td>
+</tr>
+<tr>
+<td><code>metric</code></td>
+<td>metric signals</td>
+<td>Gauge or histogram metric name.</td>
+</tr>
+<tr>
+<td><code>denominator_metric</code></td>
+<td>percentage only</td>
+<td>Denominator gauge for <code>metric_percentage</code>.</td>
+</tr>
+<tr>
+<td><code>quantile</code></td>
+<td>histogram quantile only</td>
+<td>Value strictly between 0 and 1; default <code>0.95</code>.</td>
+</tr>
+<tr>
+<td><code>search</code>, <code>severity</code></td>
+<td>log count only</td>
+<td>Case-insensitive body substring and severity text.</td>
 </tr>
 </tbody>
 </table>
-<p>What each signal measures:</p>
+<h2 id="signals">Signals</h2>
 <table>
 <thead>
 <tr>
 <th>Signal</th>
-<th>Value</th>
+<th>Measured value</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>log_count</code></td>
-<td>Number of log records in the window that match <code>service</code>, <code>search</code> and <code>severity</code>.</td>
+<td>Matching log records in the window.</td>
 </tr>
 <tr>
 <td><code>error_spans</code></td>
-<td>Number of spans in the window with an error status.</td>
+<td>Spans with an error status.</td>
 </tr>
 <tr>
 <td><code>metric_avg</code></td>
-<td>Average of all data points of the gauge in the window.</td>
+<td>Average of gauge data points. Not a rate or percentile.</td>
 </tr>
 <tr>
 <td><code>metric_percentage</code></td>
-<td><code>100 × avg(metric) / avg(denominator_metric)</code>. Missing data or a denominator that is not positive returns <code>no_data</code>.</td>
+<td><code>100 × avg(metric) / avg(denominator_metric)</code>, with each gauge averaged independently.</td>
+</tr>
+<tr>
+<td><code>histogram_avg</code></td>
+<td><code>sum(histogram Sum) / sum(histogram Count)</code> across the series and window.</td>
+</tr>
+<tr>
+<td><code>histogram_quantile</code></td>
+<td>Aggregated histogram bucket quantile with linear interpolation.</td>
 </tr>
 </tbody>
 </table>
-<p>An invalid rules file stops the service at startup with the reason in
-<code>docker compose logs alerts</code>.</p>
-<h2 id="apply-a-change">Apply a change</h2>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>restart<span class="w"> </span>alerts
-docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--tail<span class="w"> </span><span class="m">3</span><span class="w"> </span>alerts
-</code></pre></div>
-<p>Expected output, with your own rule names:</p>
-<div class="highlight"><pre><span></span><code>INFO tracemelt.alerts loaded 9 rules from /etc/tracemelt/rules.toml, evaluating every 30s
-INFO tracemelt.alerts evaluated 9 rules in 0.04s: payments-failed-spans=ok, ...
-</code></pre></div>
-<p>Each rule reports <code>ok</code>, <code>fired</code>, <code>cooling_down</code>, <code>no_data</code> or <code>error</code>.</p>
-<h2 id="tuning">Tuning</h2>
+<p>Without <code>group_by</code>, a rule has one series whose key is <code>{}</code>. With grouping, each
+distinct label set has its own pending/firing state, cooldown, history and
+notification stream. Attribute names and values are query parameters, never SQL
+text. A pass is capped at 10,000 measured rows or series.</p>
+<p>Histogram quantiles require identical explicit bucket boundaries within a
+series. Changing boundaries in one aggregation bucket returns an error for that
+rule/query instead of inventing a distribution. Values above the highest finite
+bucket clamp to its upper bound; histogram quantiles therefore cannot describe
+the magnitude of an overflow outlier.</p>
+<p>Metric signals with no samples report <code>no_data</code>, including when using <code>&lt;</code>.
+Missing data never satisfies a threshold. If a previously grouped series
+disappears completely, its old state is retained rather than automatically
+resolved.</p>
+<h2 id="state-deduplication-and-resolution">State, deduplication and resolution</h2>
+<p>A new breach can be <code>pending</code> during <code>for_seconds</code>, then becomes <code>firing</code>.
+Repeated evaluations do not create duplicate incident transitions. A positive
+cooldown also acts as a reminder interval while the breach remains active; <code>0</code>
+means no reminders for an active incident.</p>
+<p>When the same series next measures below the threshold, the state becomes <code>ok</code>
+and a <code>resolved</code> event is queued. Rule edits reset that rule's incident states.
+Disabling a rule stops evaluation but does not emit resolutions. Missing data
+does not resolve an incident.</p>
+<p>An active silence suppresses firing and resolution notifications while state
+continues to update. A silence can match a rule, canonical series key and/or
+service; unspecified fields match everything. It has explicit start and end
+times. When it expires, an active breach can notify on a later pass.</p>
+<h2 id="durable-webhooks">Durable webhooks</h2>
+<p>The incident event and its outbox row are inserted in one Postgres transaction.
+The independent delivery loop runs separately from measurement, so a slow
+webhook does not delay rule evaluation. Multiple alert workers use advisory and
+row locks to coordinate.</p>
 <ul>
-<li>Start with a window of at least twice the interval at which the data
-  arrives. A 60 second window on a gauge reported every 60 seconds holds one
-  point.</li>
-<li>Set <code>cooldown_seconds</code> to how often you are willing to be told about the
-  same problem. With <code>0</code>, a breaching rule fires on every pass.</li>
-<li>Give every <code>metric_avg</code> and <code>metric_percentage</code> rule a <code>service</code>.</li>
-<li>Prefer <code>error_spans</code> or <code>log_count</code> for failures. They count events and are
-  not diluted by healthy traffic.</li>
+<li>A <code>2xx</code> response marks the outbox item <code>delivered</code>.</li>
+<li>A network error, timeout or non-<code>2xx</code> response records the attempt and retries
+  with exponential backoff from 5 seconds, capped at one hour.</li>
+<li>Blocked destinations are marked <code>blocked</code> and are not retried.</li>
+<li>Every payload has a stable <code>notification_id</code>. A receiver must deduplicate on
+  it because a crash after receiving a request but before recording the response
+  can cause a legitimate retry.</li>
 </ul>
-<h2 id="webhooks">Webhooks</h2>
-<p>When a rule fires, the engine POSTs JSON once:</p>
-<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"rule"</span><span class="p">:</span><span class="w"> </span><span class="s2">"payments-failed-spans"</span><span class="p">,</span><span class="w"> </span><span class="nt">"signal"</span><span class="p">:</span><span class="w"> </span><span class="s2">"error_spans"</span><span class="p">,</span><span class="w"> </span><span class="nt">"service"</span><span class="p">:</span><span class="w"> </span><span class="s2">"payments"</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="mf">40.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"comparator"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&gt;"</span><span class="p">,</span><span class="w"> </span><span class="nt">"threshold"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">"window_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">60</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"fired_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-11-27T18:15:17+00:00"</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"payments-failed-spans: failed spans for payments is 40, which is &gt; 5 over 60s"</span><span class="p">}</span>
-</code></pre></div>
-<p>A <code>2xx</code> response counts as delivered. Redirects are not followed.</p>
-<h3 id="where-webhooks-may-go">Where webhooks may go</h3>
-<table>
-<thead>
-<tr>
-<th>Variable</th>
-<th>Default</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>TRACEMELT_WEBHOOK_ALLOWED_HOSTS</code></td>
-<td><code>webhook-sink</code></td>
-<td>Comma-separated host names. A webhook to any other host is blocked.</td>
-</tr>
-<tr>
-<td><code>TRACEMELT_WEBHOOK_PRIVATE_HOSTS</code></td>
-<td><code>webhook-sink</code></td>
-<td>Hosts from the first list that may resolve to private addresses.</td>
-</tr>
-</tbody>
-</table>
-<p>A destination is used only if its host is on the allowlist and every address
-it resolves to is public. Loopback, link-local (which includes the cloud
-metadata address <code>169.254.169.254</code>), multicast and reserved addresses are
-refused for every host, including hosts on the private list. The request
-connects to the address that was checked. The defaults allow only the demo
-receiver.</p>
-<p>To send to a real receiver, set both in <code>.env</code> and restart:</p>
-<div class="highlight"><pre><span></span><code><span class="nv">TRACEMELT_WEBHOOK_ALLOWED_HOSTS</span><span class="o">=</span>hooks.example.com
-<span class="nv">TRACEMELT_WEBHOOK_PRIVATE_HOSTS</span><span class="o">=</span>
-</code></pre></div>
-<p>Do not put secrets in a webhook URL you would not want stored: the rules file
-is plain text.</p>
-<h2 id="what-is-recorded">What is recorded</h2>
-<p><code>alert_events</code> is the only telemetry-side table tracemelt owns. It keeps 30
-days.</p>
-<table>
-<thead>
-<tr>
-<th><code>Kind</code></th>
-<th><code>Outcome</code></th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>fired</code></td>
-<td>empty</td>
-<td>The rule breached and was not cooling down.</td>
-</tr>
-<tr>
-<td><code>delivery</code></td>
-<td><code>delivered</code></td>
-<td>The webhook answered <code>2xx</code>.</td>
-</tr>
-<tr>
-<td><code>delivery</code></td>
-<td><code>failed</code></td>
-<td>The webhook did not answer, or answered with another status.</td>
-</tr>
-<tr>
-<td><code>delivery</code></td>
-<td><code>blocked</code></td>
-<td>The destination was refused. <code>Detail</code> says why.</td>
-</tr>
-</tbody>
-</table>
-<p>The <code>fired</code> row is written before the webhook is attempted. Cooldowns are
-read from this table, so restarting the service does not re-fire a rule that
-is cooling down. Read the table through <code>GET /api/alerts</code> or the <strong>Alerts</strong>
-view.</p>
-<h2 id="related">Related</h2>
+<p>Payloads include <code>status: firing</code> or <code>resolved</code>, rule configuration, value,
+series labels, timestamp and human-readable text. Delivery attempts appear in
+history; pending attempts and errors appear in the outbox view.</p>
+<p>Webhook egress retains the Phase 1 controls: an explicit host allowlist, public
+IP addresses unless a host is explicitly allowed as private, no redirects, and
+connection pinning to the checked address. Loopback, link-local, multicast,
+unspecified and reserved addresses are always refused.</p>
+<h2 id="remaining-limitations">Remaining limitations</h2>
 <ul>
-<li><a href="../../project/adr/0002-alert-rules-file/">ADR 0002: alert rules in a file, state in ClickHouse</a></li>
-<li><a href="../../api/query-api/">Query API reference</a></li>
-<li><a href="../../reference/configuration/">Configuration reference</a></li>
+<li>No counter rates, general PromQL-style expressions, anomaly detection or
+  notification integrations beyond JSON webhooks.</li>
+<li>No per-series no-data timeout or automatic stale-series cleanup.</li>
+<li>Silence matching uses exact canonical series keys; there is no label regexp.</li>
+<li>Audit history records rule mutations, not every evaluation.</li>
+<li>Outbox retries have no maximum age; disable a rule or correct its destination
+  to stop unwanted pending work.</li>
 </ul>
 
 
