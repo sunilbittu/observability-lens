@@ -846,6 +846,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/audit-and-fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Audit controls and fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/scaling/" class="md-nav__link">
         
   
@@ -1732,6 +1760,11 @@ The file is ignored by git. Nothing has a default password.</p>
 <td><code>TRACEMELT_INGEST_SERVICE_TOKENS</code></td>
 <td>generated</td>
 <td>Initial <code>service:token</code> accounts imported by <code>db-init</code>; not a live token list.</td>
+</tr>
+<tr>
+<td><code>TRACEMELT_FLEET_TARGETS</code></td>
+<td>collector, tail-sampler, ingest-auth</td>
+<td>API only. <code>name=role=url,...</code> health endpoints probed by <code>GET /api/fleet</code>.</td>
 </tr>
 <tr>
 <td><code>TRACEMELT_INGEST_RATE_PER_MINUTE</code></td>

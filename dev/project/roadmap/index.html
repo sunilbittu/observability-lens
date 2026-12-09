@@ -846,6 +846,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/audit-and-fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Audit controls and fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/scaling/" class="md-nav__link">
         
   
@@ -1760,9 +1788,22 @@ rollups, hot/cold TTLs, enforced tenant identity and scoped queries, persistent
 request/byte/series quotas, cardinality controls, HA Helm configuration, an
 isolated replication test, and Phase 3 migration guides. Acceptance (<code>scripts/phase3-test.sh</code>, <code>scripts/ha-test.sh</code>) passes locally, including
 money-path sampling and gRPC quotas. A retention cost model and migration
-guides are published. Not yet built: fleet management and compliance audit
-controls beyond the existing audit log; the Helm chart has not been linted in
-CI here (no <code>helm</code> binary locally).</p>
+guides are published. First versions of two enterprise items now exist: audit
+tamper evidence (a hash chain on the audit log, an admin verify endpoint, filtered
+json/csv export, and Postgres triggers that make the table append-only) and a
+read-only fleet inventory (health, <code>up_since</code> and <code>last_seen</code> for the collector
+gateway, tail sampler and ingest-auth). See
+<a href="../../operations/audit-and-fleet/">Audit controls and fleet inventory</a>. Not built:
+an external anchor for the audit chain (deleting the newest rows is not detected, and a
+database superuser can rewrite the chain), audit retention, per-tenant audit views,
+fleet version reporting (no tier exposes one), per-replica inventory, and any remote
+configuration push or fleet-wide rollout. Verification: <code>helm lint</code> and <code>helm template</code> pass for
+standard and HA values, and both collector configs pass <code>otelcol-contrib validate</code>
+(0.166.0). <code>scripts/upgrade-test.sh</code> upgrades a Phase 2 schema holding audit data
+and verifies the chain. <code>scripts/phase3-test.sh</code> loses the tail sampler while spans
+arrive and recovers the trace. Not verified: any run on a real Kubernetes cluster
+(Keeper readiness, the DNS resolver to sampler pods, pod loss of a collector
+gateway), a full Phase 2 to 3 upgrade of ClickHouse, and Helm lint in CI.</p>
 <h2 id="related">Related</h2>
 <ul>
 <li><a href="../../">Project status</a></li>

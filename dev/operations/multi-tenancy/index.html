@@ -14,7 +14,7 @@
         <link rel="prev" href="../upgrades/">
       
       
-        <link rel="next" href="../scaling/">
+        <link rel="next" href="../audit-and-fleet/">
       
       
         
@@ -950,6 +950,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../audit-and-fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Audit controls and fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scaling/" class="md-nav__link">
         
   
@@ -1662,7 +1690,9 @@ the union of those tenants and services. Users and accounts without a team use
 <p>Tenant scope applies to traces, individual trace details, logs, events, metrics,
 alert states/history, rules, silences and the notification outbox. Non-admin
 operators can only mutate rules and silences for their tenants. Audit entries and
-quota administration remain admin-only.</p>
+quota administration remain admin-only; the audit log is global and has no tenant
+scope. <code>GET /api/fleet</code> shows shared ingest infrastructure health to every
+operator and returns no tenant data.</p>
 <p>Deleting a team does not delete historical telemetry, usage accounting or audit
 history. Its accounts fall back to <code>default</code> unless reassigned; review these
 before removing the team.</p>

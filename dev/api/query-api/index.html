@@ -846,6 +846,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/audit-and-fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Audit controls and fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/scaling/" class="md-nav__link">
         
   
@@ -1808,11 +1836,28 @@ time, memory and row limits through the API's select-only user.</p>
 <td>admin</td>
 <td>Newest audited mutations, bounded by <code>limit</code>.</td>
 </tr>
+<tr>
+<td><code>GET /api/audit/verify</code></td>
+<td>admin</td>
+<td>Recompute the audit hash chain; returns <code>ok</code>, <code>rows_checked</code>, <code>first_broken_id</code>, <code>reason</code>, <code>head_hash</code>.</td>
+</tr>
+<tr>
+<td><code>GET /api/audit/export</code></td>
+<td>admin</td>
+<td>Oldest-first export with <code>since</code>, <code>until</code>, <code>actor</code>, <code>action</code>, <code>format=json\|csv</code>, <code>limit</code> (max 100000). Itself audited.</td>
+</tr>
+<tr>
+<td><code>GET /api/fleet</code></td>
+<td>operator</td>
+<td>Health, <code>up_since</code> and <code>last_seen</code> of the collector gateway, tail sampler and ingest-auth. Read only.</td>
+</tr>
 </tbody>
 </table>
 <p>Validation failures return <code>422</code>; a valid request for an unauthorized action
 returns <code>403</code>; unavailable Postgres returns <code>503</code> without database details.
-Audit detail never includes a service-account plaintext token.</p>
+Audit detail never includes a service-account plaintext token. See
+<a href="../../operations/audit-and-fleet/">Audit controls and fleet inventory</a> for what the
+chain does and does not prove.</p>
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li>Counters remain stored but are not charted or alertable.</li>

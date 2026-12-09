@@ -846,6 +846,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../operations/audit-and-fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Audit controls and fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../operations/scaling/" class="md-nav__link">
         
   
@@ -1660,6 +1688,11 @@ to this repository. Applies to: <code>dev</code>.</p>
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li>Audit tamper evidence: a Postgres-maintained SHA-256 hash chain on <code>audit_log</code>
+  (migrations 5 and 6), <code>GET /api/audit/verify</code>, <code>GET /api/audit/export</code> (json or csv,
+  filtered), and triggers that reject UPDATE, DELETE and TRUNCATE on the table.</li>
+<li><code>GET /api/fleet</code>: read-only health, <code>up_since</code> and <code>last_seen</code> for the collector gateway,
+  tail sampler and ingest-auth. No remote configuration.</li>
 <li>Phase 3 multi-tenancy: authenticated tenant metadata on every signal,
   tenant-scoped telemetry and alert administration, and default-tenant migration.</li>
 <li>Persistent per-tenant request, daily-byte and active-metric-series quotas for
