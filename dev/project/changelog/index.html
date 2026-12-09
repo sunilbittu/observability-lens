@@ -1761,7 +1761,7 @@ to this repository. Applies to: <code>dev</code>.</p>
   failed deliveries retry, and the outage test checks delivery and restart
   behavior.</li>
 <li><code>scripts/backup.sh</code> and <code>scripts/restore-test.sh</code>, run in CI.</li>
-<li>Node.js and Python SDKs in <code>sdk/</code>, unpublished: thin wrappers over the
+<li>Node.js and Python SDKs in <code>sdk/</code> (Node.js published to npm as <code>tracemelt</code> 0.1.0; Python not yet published): thin wrappers over the
   upstream OpenTelemetry SDKs with <code>count</code>, <code>gauge</code>, <code>timing</code> and <code>event</code>
   helpers, a <code>node -r tracemelt/register</code> hook and a <code>tracemelt</code> command for
   Python. Fail-open, bounded queues, console and logging capture off by
