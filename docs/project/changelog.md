@@ -88,7 +88,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   failed deliveries retry, and the outage test checks delivery and restart
   behavior.
 - `scripts/backup.sh` and `scripts/restore-test.sh`, run in CI.
-- Node.js and Python SDKs in `sdk/`, unpublished: thin wrappers over the
+- Node.js and Python SDKs in `sdk/` (Node.js published to npm as `tracemelt` 0.1.0; Python not yet published): thin wrappers over the
   upstream OpenTelemetry SDKs with `count`, `gauge`, `timing` and `event`
   helpers, a `node -r tracemelt/register` hook and a `tracemelt` command for
   Python. Fail-open, bounded queues, console and logging capture off by

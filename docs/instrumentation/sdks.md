@@ -1,9 +1,10 @@
 # Node.js and Python SDK reference
 
-!!! warning "Status: prototype, unpublished"
+!!! warning "Status: prototype"
     Verified on 2026-12-07 with Node.js 24.16 and Python 3.12: 28 Node tests,
-    31 Python tests, and a run of each against the local stack. Neither
-    package is on npm or PyPI. Applies to: `dev`.
+    31 Python tests, and a run of each against the local stack. The Node.js
+    package is on npm (`tracemelt` 0.1.0); the Python package is not on PyPI.
+    Applies to: `dev`.
 
 Each SDK is a thin wrapper over the upstream OpenTelemetry SDK. It configures
 OTLP/HTTP export to a tracemelt collector and adds four helpers. Everything
@@ -12,14 +13,15 @@ wrapper registers the standard global providers.
 
 ## Install
 
-The packages are not published. Install from a checkout of this repository.
+The Node.js package is published on npm. The Python package is not on PyPI, so
+install it from a checkout of this repository.
 Node.js 22.15 or newer is required, because the upstream OpenTelemetry
 packages require it. Python 3.10 or newer is required.
 
 === "Node.js"
 
     ```bash
-    npm install /path/to/observability-lens/sdk/node
+    npm install tracemelt
     ```
 
 === "Python"
@@ -28,8 +30,8 @@ packages require it. Python 3.10 or newer is required.
     pip install /path/to/observability-lens/sdk/python
     ```
 
-The names `tracemelt` on npm and on PyPI were unclaimed on 2026-11-28.
-Nothing has been published under them.
+`tracemelt@0.1.0` was published to npm on 2026-12-09. The name `tracemelt` on
+PyPI was unclaimed on 2026-11-28 and nothing has been published under it.
 
 ## Run an application
 

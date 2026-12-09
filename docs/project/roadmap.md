@@ -52,7 +52,8 @@ External identity-provider compatibility is unverified. RBAC, teams and
 service accounts belong to Phase 2.
 
 The Node.js and Python SDKs exist with fail-open, overload and shutdown
-tests. They are not published.
+tests. The Node.js SDK is published to npm as `tracemelt` 0.1.0; the Python
+SDK is not yet on PyPI.
 
 Scope: secrets from the environment, authenticated OTLP ingest, an
 authenticated UI and API, a persistent collector queue, query guardrails,

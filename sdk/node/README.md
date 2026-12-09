@@ -1,6 +1,10 @@
 # tracemelt for Node.js
 
-**Status: prototype, unpublished.** Not on npm. Install from this repository.
+**Status: prototype.** Published to npm as `tracemelt` (0.1.0).
+
+```bash
+npm install tracemelt
+```
 
 A thin wrapper over the OpenTelemetry Node.js SDK. It sends traces, metrics, logs
 and events to a tracemelt collector over OTLP/HTTP.

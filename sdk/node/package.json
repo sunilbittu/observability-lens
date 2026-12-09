@@ -1,7 +1,7 @@
 {
   "name": "tracemelt",
-  "version": "0.0.0",
-  "description": "Thin wrapper over the OpenTelemetry Node.js SDK for tracemelt. Prototype, unpublished.",
+  "version": "0.1.0",
+  "description": "Thin wrapper over the OpenTelemetry Node.js SDK for tracemelt. Fail-open by default. Prototype.",
   "license": "Apache-2.0",
   "main": "index.js",
   "types": "index.d.ts",
@@ -10,7 +10,8 @@
     "index.d.ts",
     "register.js",
     "lib/",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "exports": {
     ".": {
@@ -37,5 +38,14 @@
     "@opentelemetry/sdk-metrics": "3.1.1",
     "@opentelemetry/sdk-node": "0.301.2",
     "@opentelemetry/sdk-trace": "3.1.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sunilbittu/observability-lens.git",
+    "directory": "sdk/node"
+  },
+  "homepage": "https://github.com/sunilbittu/observability-lens#readme",
+  "publishConfig": {
+    "access": "public"
   }
 }
