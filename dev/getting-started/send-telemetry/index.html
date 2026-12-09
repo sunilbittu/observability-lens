@@ -412,6 +412,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#run-the-server-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run the server first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#before-you-start" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1648,6 +1659,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#run-the-server-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run the server first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#before-you-start" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1764,8 +1786,60 @@ Applies to: <code>dev</code> (no server release exists).</p>
 </div>
 <p>This tutorial connects an application you already have to a running tracemelt
 server using the published SDK. It takes about ten minutes. The SDK is a client:
-it needs a tracemelt server to send to. To run one yourself, follow the
-<a href="../quickstart/">quickstart</a>.</p>
+it needs a tracemelt server to send to, so the first section shows how to run
+one.</p>
+<h2 id="run-the-server-first">Run the server first</h2>
+<p>Skip this section if you already have a tracemelt server and its details. To run
+one on your own machine, you need Docker with Compose v2, <code>curl</code>, <code>openssl</code> and
+<code>python3</code>. Clone the repository, then:</p>
+<div class="highlight"><pre><span></span><code>scripts/init-env.sh
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--build
+</code></pre></div>
+<p>Expected output of the first command:</p>
+<div class="highlight"><pre><span></span><code>wrote .env
+wrote TLS certificates, per-service ingest credentials and OIDC secrets
+</code></pre></div>
+<p>The <a href="../quickstart/">quickstart</a> lists the services that should be running and a
+smoke test that checks them. Once the stack is up:</p>
+<ol>
+<li>Trust <code>.secrets/tls/ca.crt</code> in your browser or operating system. The stack
+   generates its own certificate authority.</li>
+<li>Open <code>https://127.0.0.1:8000/</code> and sign in with <code>TRACEMELT_DEX_USER_EMAIL</code>
+   and <code>TRACEMELT_DEX_USER_PASSWORD</code> from <code>.env</code>. This local user is an admin.</li>
+<li>Go to <strong>Settings → Service accounts</strong> and create an account named after your
+   app, for example <code>my-app</code>. Use lowercase letters, digits, <code>.</code>, <code>_</code> or <code>-</code>.
+   Copy the token when it is shown. It is not shown again.</li>
+</ol>
+<p>To try the SDK before creating an account, <code>scripts/service-token.sh storefront</code>
+prints one of the starter tokens made by <code>init-env.sh</code>. The server then records
+your data under the name <code>storefront</code>, so create your own account for real use.</p>
+<p>On your own machine the values for the next steps are:</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Endpoint</td>
+<td><code>https://127.0.0.1:4318</code></td>
+</tr>
+<tr>
+<td>Ingest token</td>
+<td>The token you copied</td>
+</tr>
+<tr>
+<td>CA certificate</td>
+<td><code>.secrets/tls/ca.crt</code> in the repository</td>
+</tr>
+</tbody>
+</table>
+<p>The stack listens on loopback only by default (<code>TRACEMELT_BIND</code>), so only apps
+on the same machine can send to it. To receive data from other machines, set
+<code>TRACEMELT_BIND</code> and see the
+<a href="../../reference/configuration/">configuration reference</a>.</p>
 <h2 id="before-you-start">Before you start</h2>
 <p>You need three things from whoever runs the tracemelt server:</p>
 <table>
