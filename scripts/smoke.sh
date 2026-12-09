@@ -67,10 +67,42 @@ check "logs with wrong token rejected" 401 "$(post /v1/logs wrong-token "$logs")
 check "internal shared token rejected at edge" 401 "$(post /v1/logs "$TRACEMELT_INGEST_TOKEN" "$logs")"
 check "traces without token rejected" 401 "$(post /v1/traces '' "$traces")"
 check "metrics without token rejected" 401 "$(post /v1/metrics '' "$metrics")"
+# The gateway stamps the managed account name on every resource, so a per-run service
+# name needs a per-run account. Log in first and create one; it is disabled on exit.
+ui="https://127.0.0.1:${TRACEMELT_API_PORT:-8000}"
+api="$ui/api"
+oidc_jar=$(mktemp)
+run_account_id=""
+cleanup() {
+  # The script signs out before it exits, so disable the account in Postgres, not the API.
+  [ -n "$run_account_id" ] && pg "UPDATE service_accounts SET enabled = false WHERE id = '$run_account_id'" >/dev/null || true
+  rm -f "$oidc_jar"
+}
+trap cleanup EXIT
+if TRACEMELT_OIDC_BASE_URL="$ui" python3 scripts/oidc-login.py "$oidc_jar" >/dev/null; then
+  result=0
+else
+  result=$?
+fi
+check "OIDC login creates a proxy session" 0 "$result"
+run_account=$(curl -s -m 15 --cacert .secrets/tls/ca.crt -b "$oidc_jar" -H 'Content-Type: application/json' \
+  -X POST "$api/service-accounts" --data '{"name":"'"$run"'"}')
+run_account_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))' <<<"$run_account")
+smoke_token=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("token", ""))' <<<"$run_account")
+check "per-run service account created" 64 "${#smoke_token}"
+
 check "traces accepted"  200 "$(post /v1/traces  "$smoke_token" "$traces")"
 check "logs accepted"    200 "$(post /v1/logs    "$smoke_token" "$logs")"
 check "metrics accepted" 200 "$(post /v1/metrics "$smoke_token" "$metrics")"
 check "histogram accepted" 200 "$(post /v1/metrics "$smoke_token" "$histogram")"
+
+# OTLP gRPC goes through the same gateway process as HTTP. Run the probe inside the
+# ingest-auth container, which has grpcio and the OTLP protobuf definitions.
+grpc_probe() { # mode -> OK or the gRPC status name
+  docker compose exec -T -e TOK="$smoke_token" -e BODY="$run grpc" ingest-auth python - "$1" <scripts/grpc-probe.py
+}
+check "gRPC with wrong token rejected" UNAUTHENTICATED "$(grpc_probe bad)"
+check "gRPC with valid token accepted" OK "$(grpc_probe good)"
 
 rate_logs=${logs//$run/$run-rate}
 rate_logs=${rate_logs//$trace_id/$(openssl rand -hex 16)}
@@ -84,21 +116,12 @@ check "per-service rate limit returns 429" 1 "$rate_limited"
 wait_count "trace stored"               "SELECT count() FROM otel_traces WHERE ServiceName='$run' AND TraceId='$trace_id'"
 wait_count "log stored with trace id"   "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body='smoke log' AND TraceId='$trace_id'"
 wait_count "event stored as tagged log" "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND LogAttributes['tracemelt.event']='true' AND LogAttributes['event.name']='order.placed'"
+wait_count "gRPC log stored"            "SELECT count() FROM otel_logs WHERE Body='$run grpc'"
 wait_count "gauge stored"               "SELECT count() FROM otel_metrics_gauge WHERE ServiceName='$run' AND MetricName='smoke.gauge'"
 wait_count "histogram stored"           "SELECT count() FROM otel_metrics_histogram WHERE ServiceName='$run' AND MetricName='smoke.latency'"
 check "rejected requests stored nothing" 2 "$(ch "SELECT count() FROM otel_logs WHERE ServiceName='$run' AND Body IN ('smoke log', 'order.placed')")"
 
 # --- query API and browser OIDC --------------------------------------------
-ui="https://127.0.0.1:${TRACEMELT_API_PORT:-8000}"
-api="$ui/api"
-oidc_jar=$(mktemp)
-trap 'rm -f "$oidc_jar"' EXIT
-if TRACEMELT_OIDC_BASE_URL="$ui" python3 scripts/oidc-login.py "$oidc_jar" >/dev/null; then
-  result=0
-else
-  result=$?
-fi
-check "OIDC login creates a proxy session" 0 "$result"
 get_code() { # path token -> http status
   local auth=(-H 'Accept: application/json')
   [ -n "$2" ] && auth+=(-H "Authorization: Bearer $2")

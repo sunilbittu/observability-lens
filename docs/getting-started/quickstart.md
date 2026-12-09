@@ -87,7 +87,7 @@ PASS  large result killed by row limit (Code: 396)
 smoke: all checks passed
 ```
 
-There are 110 `PASS` lines. Some checks wait for the next metrics scrape,
+There are 111 `PASS` lines. Some checks wait for the next metrics scrape,
 container health, alert evaluation or a resolution window, so the test takes a
 few minutes. Any `FAIL` line names the check and what it got.
 

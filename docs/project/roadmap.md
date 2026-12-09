@@ -103,6 +103,19 @@ arrive and recovers the trace. Not verified: any run on a real Kubernetes cluste
 (Keeper readiness, the DNS resolver to sampler pods, pod loss of a collector
 gateway), a full Phase 2 to 3 upgrade of ClickHouse, and Helm lint in CI.
 
+## Future scope
+
+State: planned. No code exists for these items.
+
+- Published container images. Only two images are built from this repository:
+  `tracemelt/api` (the API and web UI) and `tracemelt/schema-init`. Everything
+  else in the stack is an upstream image. The plan is to publish both to GitHub
+  Container Registry from a GitHub Actions workflow on a version tag, built for
+  amd64 and arm64, and to point the Helm chart defaults at them. Docker Compose
+  would keep building from source by default. Today `tracemelt/api:dev` cannot
+  be pulled from any registry. This also needs a first release tag, which does
+  not exist yet.
+
 ## Related
 
 - [Project status](../index.md)
