@@ -24,6 +24,7 @@ nav:
   - Home: index.md
   - Getting started:
       - Quickstart: getting-started/quickstart.md
+      - Send telemetry from your app: getting-started/send-telemetry.md
   - Instrumentation:
       - Node.js and Python SDKs: instrumentation/sdks.md
   - Using tracemelt:
