@@ -3,7 +3,7 @@
 !!! warning "Status: prototype"
     OTLP ingest into ClickHouse, a query and management API, a web UI,
     Postgres-backed alerting/RBAC, a Helm chart and Node.js and Python SDKs
-    exist. The Node.js SDK is on npm; the Python SDK is not yet on PyPI. Applies to: `dev` (no release exists).
+    exist. Both SDKs are published as `tracemelt` on npm and PyPI. Applies to: `dev` (no release exists).
 
 tracemelt is a planned open-source, OpenTelemetry-native observability
 platform for metrics, events, logs and traces (MELT). It is intended to be
@@ -24,7 +24,7 @@ self-hostable and licensed under Apache-2.0.
 | Hourly rollups and hot/cold retention | prototype |
 | Replicated ClickHouse with Keeper | prototype, replication/failover verified locally |
 | Helm chart with external OIDC and persistent volumes | prototype, standard and HA rendering |
-| Node.js SDK (on npm) and Python SDK (not yet on PyPI; see [limitations](instrumentation/sdks.md#limitations)) | prototype |
+| Node.js SDK (npm) and Python SDK (PyPI) (see [limitations](instrumentation/sdks.md#limitations)) | prototype |
 | Advanced infrastructure topology views and highly available Postgres | planned |
 
 "Planned" means no code for it is in the repository.

@@ -1,6 +1,10 @@
 # tracemelt for Python
 
-**Status: prototype, unpublished.** Not on PyPI. Install from this repository.
+**Status: prototype.** Published to PyPI as `tracemelt` (0.1.0).
+
+```bash
+pip install tracemelt
+```
 
 A thin wrapper over the OpenTelemetry Python SDK. It sends traces, metrics, logs
 and events to a tracemelt collector over OTLP/HTTP.
