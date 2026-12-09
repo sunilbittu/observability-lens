@@ -10,6 +10,7 @@ spec:
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
     - { name: otlp-grpc, port: 4317 }
+    - { name: health, port: 13133 }
 ---
 apiVersion: apps/v1
 kind: StatefulSet

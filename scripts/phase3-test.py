@@ -216,6 +216,16 @@ def main():
     check("error trace kept by tail sampler", "1", wait_ch(f"SELECT count() FROM otel_traces WHERE TraceId='{error_id}'", "1"))
     check("baseline trace dropped at zero percent", "0", ch(f"SELECT count() FROM otel_traces WHERE TraceId='{normal_id}'"))
     command(["docker", "compose", "up", "-d", "tail-sampler"], env={**os.environ, "TRACEMELT_TAIL_SAMPLE_PERCENT": "100"})
+    time.sleep(3)
+
+    # Node loss: the sampler is down while spans arrive; the collector queue must hold them.
+    loss_id = secrets.token_hex(16)
+    command(["docker", "compose", "stop", "tail-sampler"])
+    check("trace accepted while tail sampler is down", 200,
+          post("/v1/traces", token_a, trace_body(loss_id, span_id, service_a, True)))
+    command(["docker", "compose", "up", "-d", "tail-sampler"], env={**os.environ, "TRACEMELT_TAIL_SAMPLE_PERCENT": "100"})
+    check("trace survives tail sampler loss", "1",
+          wait_ch(f"SELECT count() FROM otel_traces WHERE TraceId='{loss_id}'", "1", seconds=90))
     return not failures
 
 

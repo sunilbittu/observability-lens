@@ -86,9 +86,22 @@ rollups, hot/cold TTLs, enforced tenant identity and scoped queries, persistent
 request/byte/series quotas, cardinality controls, HA Helm configuration, an
 isolated replication test, and Phase 3 migration guides. Acceptance (`scripts/phase3-test.sh`, `scripts/ha-test.sh`) passes locally, including
 money-path sampling and gRPC quotas. A retention cost model and migration
-guides are published. Not yet built: fleet management and compliance audit
-controls beyond the existing audit log; the Helm chart has not been linted in
-CI here (no `helm` binary locally).
+guides are published. First versions of two enterprise items now exist: audit
+tamper evidence (a hash chain on the audit log, an admin verify endpoint, filtered
+json/csv export, and Postgres triggers that make the table append-only) and a
+read-only fleet inventory (health, `up_since` and `last_seen` for the collector
+gateway, tail sampler and ingest-auth). See
+[Audit controls and fleet inventory](../operations/audit-and-fleet.md). Not built:
+an external anchor for the audit chain (deleting the newest rows is not detected, and a
+database superuser can rewrite the chain), audit retention, per-tenant audit views,
+fleet version reporting (no tier exposes one), per-replica inventory, and any remote
+configuration push or fleet-wide rollout. Verification: `helm lint` and `helm template` pass for
+standard and HA values, and both collector configs pass `otelcol-contrib validate`
+(0.166.0). `scripts/upgrade-test.sh` upgrades a Phase 2 schema holding audit data
+and verifies the chain. `scripts/phase3-test.sh` loses the tail sampler while spans
+arrive and recovers the trace. Not verified: any run on a real Kubernetes cluster
+(Keeper readiness, the DNS resolver to sampler pods, pod loss of a collector
+gateway), a full Phase 2 to 3 upgrade of ClickHouse, and Helm lint in CI.
 
 ## Related
 

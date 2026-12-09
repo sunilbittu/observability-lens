@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Audit tamper evidence: a Postgres-maintained SHA-256 hash chain on `audit_log`
+  (migrations 5 and 6), `GET /api/audit/verify`, `GET /api/audit/export` (json or csv,
+  filtered), and triggers that reject UPDATE, DELETE and TRUNCATE on the table.
+- `GET /api/fleet`: read-only health, `up_since` and `last_seen` for the collector gateway,
+  tail sampler and ingest-auth. No remote configuration.
 - Phase 3 multi-tenancy: authenticated tenant metadata on every signal,
   tenant-scoped telemetry and alert administration, and default-tenant migration.
 - Persistent per-tenant request, daily-byte and active-metric-series quotas for

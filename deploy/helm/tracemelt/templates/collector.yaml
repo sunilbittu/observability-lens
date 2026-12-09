@@ -43,6 +43,21 @@ spec:
   ports:
     - { name: otlp-grpc, port: 4317 }
     - { name: otlp-http, port: 4318 }
+    - { name: health, port: 13133 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector-headless
+  labels: {{- include "tracemelt.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: otlp-grpc, port: 4317 }
+    - { name: otlp-http, port: 4318 }
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -50,7 +65,7 @@ metadata:
   name: collector
   labels: {{- include "tracemelt.labels" . | nindent 4 }}
 spec:
-  serviceName: collector
+  serviceName: collector-headless
   replicas: {{ .Values.collector.replicas }}
   podManagementPolicy: Parallel
   selector:

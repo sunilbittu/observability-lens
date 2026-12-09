@@ -141,10 +141,14 @@ exporters:
           initial_interval: 5s
           max_interval: 30s
           max_elapsed_time: 600s
+    # tail-sampler is a headless Service: the dns resolver expands it to one endpoint
+    # per pod, so every span of a trace is routed to the same sampler replica.
     resolver:
-      static:
-        hostnames:
-          - tail-sampler
+      dns:
+        hostname: tail-sampler
+        port: "4317"
+        interval: 5s
+        timeout: 2s
 
 service:
   extensions: [health_check, bearertokenauth, file_storage]

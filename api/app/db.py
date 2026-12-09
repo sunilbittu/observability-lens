@@ -180,6 +180,108 @@ MIGRATIONS = [
         WHERE config->>'tenant' IS NULL;
     """),
     (4, "ALTER TABLE silences ADD COLUMN IF NOT EXISTS tenant_id TEXT"),
+    (5, r"""
+        -- Tamper-evident audit chain. Each row stores prev_hash (the previous row's
+        -- row_hash, '' for the first row) and row_hash = sha256 over prev_hash and the
+        -- canonical row content. Fields are length-prefixed so boundaries are unambiguous.
+        ALTER TABLE audit_log ADD COLUMN prev_hash TEXT;
+        ALTER TABLE audit_log ADD COLUMN row_hash TEXT;
+
+        CREATE FUNCTION audit_row_hash(prev TEXT, row_id BIGINT, actor TEXT, action TEXT,
+                                       resource_type TEXT, resource_id TEXT, detail TEXT,
+                                       created TEXT) RETURNS TEXT AS $fn$
+            SELECT encode(sha256(convert_to(
+                length(prev)::text || ':' || prev ||
+                length(row_id::text)::text || ':' || row_id::text ||
+                length(actor)::text || ':' || actor ||
+                length(action)::text || ':' || action ||
+                length(resource_type)::text || ':' || resource_type ||
+                length(resource_id)::text || ':' || resource_id ||
+                length(detail)::text || ':' || detail ||
+                length(created)::text || ':' || created, 'UTF8')), 'hex')
+        $fn$ LANGUAGE sql IMMUTABLE;
+
+        CREATE FUNCTION audit_created_text(ts TIMESTAMPTZ) RETURNS TEXT AS $fn$
+            SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        $fn$ LANGUAGE sql IMMUTABLE;
+
+        -- Backfill existing rows in id order. They are chained as they stand at migration
+        -- time, so this proves nothing about edits made before this migration ran.
+        DO $backfill$
+        DECLARE
+            r RECORD;
+            previous TEXT := '';
+            current TEXT;
+        BEGIN
+            FOR r IN SELECT * FROM audit_log ORDER BY id LOOP
+                current := audit_row_hash(previous, r.id, r.actor, r.action, r.resource_type,
+                                          r.resource_id, r.detail::text, audit_created_text(r.created_at));
+                UPDATE audit_log SET prev_hash = previous, row_hash = current WHERE id = r.id;
+                previous := current;
+            END LOOP;
+        END
+        $backfill$;
+
+        ALTER TABLE audit_log ALTER COLUMN prev_hash SET NOT NULL;
+        ALTER TABLE audit_log ALTER COLUMN row_hash SET NOT NULL;
+
+        CREATE TABLE audit_chain_start (
+            only_row BOOLEAN PRIMARY KEY DEFAULT true CHECK (only_row),
+            started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            backfilled_through_id BIGINT NOT NULL
+        );
+        INSERT INTO audit_chain_start(backfilled_through_id)
+            SELECT coalesce(max(id), 0) FROM audit_log;
+
+        -- Serialise writers so chain order equals id order, then assign the id and hashes.
+        CREATE FUNCTION audit_chain_insert() RETURNS trigger AS $fn$
+        DECLARE
+            previous TEXT;
+        BEGIN
+            PERFORM pg_advisory_xact_lock(7272698350);
+            SELECT row_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
+            NEW.prev_hash := coalesce(previous, '');
+            NEW.id := nextval(pg_get_serial_sequence('audit_log', 'id'));
+            NEW.created_at := now();
+            NEW.row_hash := audit_row_hash(NEW.prev_hash, NEW.id, NEW.actor, NEW.action,
+                NEW.resource_type, NEW.resource_id, NEW.detail::text, audit_created_text(NEW.created_at));
+            RETURN NEW;
+        END
+        $fn$ LANGUAGE plpgsql;
+        CREATE TRIGGER audit_log_chain BEFORE INSERT ON audit_log
+            FOR EACH ROW EXECUTE FUNCTION audit_chain_insert();
+
+        CREATE FUNCTION audit_immutable() RETURNS trigger AS $fn$
+        BEGIN
+            RAISE EXCEPTION 'audit_log is append-only' USING ERRCODE = 'restrict_violation';
+        END
+        $fn$ LANGUAGE plpgsql;
+        CREATE TRIGGER audit_log_no_change BEFORE UPDATE OR DELETE ON audit_log
+            FOR EACH ROW EXECUTE FUNCTION audit_immutable();
+        CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
+            FOR EACH STATEMENT EXECUTE FUNCTION audit_immutable();
+    """),
+    (6, r"""
+        -- Restores (pg_restore COPY) fire the insert trigger. Rows that arrive with their own
+        -- row_hash keep their id, timestamp and hashes so a restored chain still verifies.
+        CREATE OR REPLACE FUNCTION audit_chain_insert() RETURNS trigger AS $fn$
+        DECLARE
+            previous TEXT;
+        BEGIN
+            IF NEW.row_hash IS NOT NULL THEN
+                RETURN NEW;
+            END IF;
+            PERFORM pg_advisory_xact_lock(7272698350);
+            SELECT row_hash INTO previous FROM audit_log ORDER BY id DESC LIMIT 1;
+            NEW.prev_hash := coalesce(previous, '');
+            NEW.id := nextval(pg_get_serial_sequence('audit_log', 'id'));
+            NEW.created_at := now();
+            NEW.row_hash := audit_row_hash(NEW.prev_hash, NEW.id, NEW.actor, NEW.action,
+                NEW.resource_type, NEW.resource_id, NEW.detail::text, audit_created_text(NEW.created_at));
+            RETURN NEW;
+        END
+        $fn$ LANGUAGE plpgsql;
+    """),
 ]
 
 
@@ -228,6 +330,55 @@ def audit(conn, actor: str, action: str, resource_type: str, resource_id: str,
         "INSERT INTO audit_log(actor, action, resource_type, resource_id, detail) VALUES (%s, %s, %s, %s, %s)",
         (actor, action, resource_type, resource_id, json.dumps(detail or {})),
     )
+
+
+def audit_row_hash(prev: str, row_id: int, actor: str, action: str, resource_type: str,
+                   resource_id: str, detail: str, created: str) -> str:
+    """Python mirror of the Postgres audit_row_hash function (migration 5)."""
+    payload = "".join(f"{len(value)}:{value}" for value in
+                      (prev, str(row_id), actor, action, resource_type, resource_id, detail, created))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+AUDIT_PAGE = 1000
+
+
+def verify_audit_chain(fetch_page=None) -> dict[str, Any]:
+    """Walk the chain in id order and report the first row that does not verify.
+
+    fetch_page(after_id, limit) returns rows with id, actor, action, resource_type,
+    resource_id, detail (jsonb as text), created (UTC text), prev_hash and row_hash.
+    """
+    fetch_page = fetch_page or _fetch_audit_page
+    previous = ""
+    checked = 0
+    after = 0
+    while True:
+        page = fetch_page(after, AUDIT_PAGE)
+        for item in page:
+            reason = None
+            if item["prev_hash"] != previous:
+                reason = "prev_hash does not match the preceding row (row removed, inserted or reordered)"
+            elif item["row_hash"] != audit_row_hash(
+                    item["prev_hash"], item["id"], item["actor"], item["action"], item["resource_type"],
+                    item["resource_id"], item["detail"], item["created"]):
+                reason = "row_hash does not match the row content (row modified)"
+            if reason:
+                return {"ok": False, "rows_checked": checked, "first_broken_id": item["id"], "reason": reason}
+            previous = item["row_hash"]
+            checked += 1
+            after = item["id"]
+        if len(page) < AUDIT_PAGE:
+            return {"ok": True, "rows_checked": checked, "first_broken_id": None, "reason": None,
+                    "head_hash": previous or None}
+
+
+def _fetch_audit_page(after_id: int, limit: int) -> list[dict[str, Any]]:
+    return rows("""
+        SELECT id, actor, action, resource_type, resource_id, detail::text AS detail,
+               audit_created_text(created_at) AS created, prev_hash, row_hash
+        FROM audit_log WHERE id > %s ORDER BY id LIMIT %s
+    """, (after_id, limit))
 
 
 def migrate() -> None:

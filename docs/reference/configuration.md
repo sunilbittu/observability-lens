@@ -25,6 +25,7 @@ The file is ignored by git. Nothing has a default password.
 |---|---|---|
 | `TRACEMELT_INGEST_TOKEN` | generated | Internal edge-to-collector credential; rejected externally. |
 | `TRACEMELT_INGEST_SERVICE_TOKENS` | generated | Initial `service:token` accounts imported by `db-init`; not a live token list. |
+| `TRACEMELT_FLEET_TARGETS` | collector, tail-sampler, ingest-auth | API only. `name=role=url,...` health endpoints probed by `GET /api/fleet`. |
 | `TRACEMELT_INGEST_RATE_PER_MINUTE` | `300` | Sustained OTLP requests per minute for each presented token. |
 | `TRACEMELT_INGEST_RATE_BURST` | `50` | Burst above the sustained rate; excess receives 429. |
 | `TRACEMELT_CLICKHOUSE_DB` | `otel` | Telemetry database. |

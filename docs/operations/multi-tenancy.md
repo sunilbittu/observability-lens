@@ -30,7 +30,9 @@ the union of those tenants and services. Users and accounts without a team use
 Tenant scope applies to traces, individual trace details, logs, events, metrics,
 alert states/history, rules, silences and the notification outbox. Non-admin
 operators can only mutate rules and silences for their tenants. Audit entries and
-quota administration remain admin-only.
+quota administration remain admin-only; the audit log is global and has no tenant
+scope. `GET /api/fleet` shows shared ingest infrastructure health to every
+operator and returns no tenant data.
 
 Deleting a team does not delete historical telemetry, usage accounting or audit
 history. Its accounts fall back to `default` unless reassigned; review these

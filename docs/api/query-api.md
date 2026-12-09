@@ -79,10 +79,15 @@ time, memory and row limits through the API's select-only user.
 | `POST /api/service-accounts/{id}/rotate` | admin | Replace the token and return the new plaintext once. |
 | `DELETE /api/service-accounts/{id}` | admin | Disable an account. |
 | `GET /api/audit` | admin | Newest audited mutations, bounded by `limit`. |
+| `GET /api/audit/verify` | admin | Recompute the audit hash chain; returns `ok`, `rows_checked`, `first_broken_id`, `reason`, `head_hash`. |
+| `GET /api/audit/export` | admin | Oldest-first export with `since`, `until`, `actor`, `action`, `format=json\|csv`, `limit` (max 100000). Itself audited. |
+| `GET /api/fleet` | operator | Health, `up_since` and `last_seen` of the collector gateway, tail sampler and ingest-auth. Read only. |
 
 Validation failures return `422`; a valid request for an unauthorized action
 returns `403`; unavailable Postgres returns `503` without database details.
-Audit detail never includes a service-account plaintext token.
+Audit detail never includes a service-account plaintext token. See
+[Audit controls and fleet inventory](../operations/audit-and-fleet.md) for what the
+chain does and does not prove.
 
 ## Limitations
 

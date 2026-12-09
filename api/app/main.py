@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import mimetypes
@@ -25,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from psycopg import Error as PostgresError
 
-from . import alert_state, alerts, db, identity
+from . import alert_state, alerts, db, fleet, identity
 
 log = logging.getLogger("tracemelt.api")
 common.set_setting("autogenerate_session_id", False)
@@ -806,6 +808,64 @@ def audit_log(user: Admin, limit: Limit = 200) -> list[dict[str, Any]]:
         SELECT id, actor, action, resource_type, resource_id, detail, created_at
         FROM audit_log ORDER BY created_at DESC LIMIT %s
     """, (limit,))
+
+
+@api.get("/audit/verify")
+def audit_verify(user: Admin) -> dict[str, Any]:
+    result = db.verify_audit_chain()
+    start = db.row("SELECT started_at, backfilled_through_id FROM audit_chain_start")
+    return {**result, "chain_started_at": start and start["started_at"],
+            "backfilled_through_id": start and start["backfilled_through_id"]}
+
+
+_AUDIT_COLUMNS = ["id", "created_at", "actor", "action", "resource_type", "resource_id", "detail",
+                  "prev_hash", "row_hash"]
+
+
+def _csv_cell(value: Any) -> Any:
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+@api.get("/audit/export")
+def audit_export(user: Admin, format: Literal["json", "csv"] = "json",
+                 since: datetime | None = None, until: datetime | None = None,
+                 actor: Annotated[str | None, Query(max_length=320)] = None,
+                 action: Annotated[str | None, Query(max_length=64)] = None,
+                 limit: Annotated[int, Query(ge=1, le=100000)] = 10000) -> Response:
+    # The audit log is global: it has no tenant column, and only admins (global operators) read it.
+    rows = db.rows("""
+        SELECT id, created_at, actor, action, resource_type, resource_id, detail, prev_hash, row_hash
+        FROM audit_log
+        WHERE (%(since)s::timestamptz IS NULL OR created_at >= %(since)s)
+          AND (%(until)s::timestamptz IS NULL OR created_at < %(until)s)
+          AND (%(actor)s::text IS NULL OR actor = %(actor)s)
+          AND (%(action)s::text IS NULL OR action = %(action)s)
+        ORDER BY id LIMIT %(limit)s
+    """, {"since": since, "until": until, "actor": actor, "action": action, "limit": limit})
+    with db.transaction() as conn:
+        db.audit(conn, user.email, "export", "audit_log", "audit_log",
+                 {"format": format, "rows": len(rows), "since": since and since.isoformat(),
+                  "until": until and until.isoformat(), "actor": actor, "action": action})
+    if format == "json":
+        body = json.dumps(rows, default=str)
+        return Response(body, media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="audit.json"'})
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(_AUDIT_COLUMNS)
+    for item in rows:
+        writer.writerow([_csv_cell(json.dumps(item[c], sort_keys=True) if c == "detail" else
+                                   str(item[c]) if c == "created_at" else item[c])
+                         for c in _AUDIT_COLUMNS])
+    return Response(out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="audit.csv"'})
+
+
+@api.get("/fleet")
+def fleet_inventory(user: Operator) -> dict[str, Any]:
+    return fleet.inventory()
 
 
 app.include_router(api)
