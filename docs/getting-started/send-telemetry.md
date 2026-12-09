@@ -7,8 +7,54 @@
 
 This tutorial connects an application you already have to a running tracemelt
 server using the published SDK. It takes about ten minutes. The SDK is a client:
-it needs a tracemelt server to send to. To run one yourself, follow the
-[quickstart](quickstart.md).
+it needs a tracemelt server to send to, so the first section shows how to run
+one.
+
+## Run the server first
+
+Skip this section if you already have a tracemelt server and its details. To run
+one on your own machine, you need Docker with Compose v2, `curl`, `openssl` and
+`python3`. Clone the repository, then:
+
+```bash
+scripts/init-env.sh
+docker compose up -d --build
+```
+
+Expected output of the first command:
+
+```text
+wrote .env
+wrote TLS certificates, per-service ingest credentials and OIDC secrets
+```
+
+The [quickstart](quickstart.md) lists the services that should be running and a
+smoke test that checks them. Once the stack is up:
+
+1. Trust `.secrets/tls/ca.crt` in your browser or operating system. The stack
+   generates its own certificate authority.
+2. Open `https://127.0.0.1:8000/` and sign in with `TRACEMELT_DEX_USER_EMAIL`
+   and `TRACEMELT_DEX_USER_PASSWORD` from `.env`. This local user is an admin.
+3. Go to **Settings → Service accounts** and create an account named after your
+   app, for example `my-app`. Use lowercase letters, digits, `.`, `_` or `-`.
+   Copy the token when it is shown. It is not shown again.
+
+To try the SDK before creating an account, `scripts/service-token.sh storefront`
+prints one of the starter tokens made by `init-env.sh`. The server then records
+your data under the name `storefront`, so create your own account for real use.
+
+On your own machine the values for the next steps are:
+
+| Item | Value |
+|---|---|
+| Endpoint | `https://127.0.0.1:4318` |
+| Ingest token | The token you copied |
+| CA certificate | `.secrets/tls/ca.crt` in the repository |
+
+The stack listens on loopback only by default (`TRACEMELT_BIND`), so only apps
+on the same machine can send to it. To receive data from other machines, set
+`TRACEMELT_BIND` and see the
+[configuration reference](../reference/configuration.md).
 
 ## Before you start
 
