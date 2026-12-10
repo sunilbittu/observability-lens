@@ -1,0 +1,57 @@
+/* Docs use Material's reading layout, independently of the React console.
+   Keep its responsive root scale and user font-size preferences intact. */
+/* Tables and notices follow the article's font size (14px at the default). */
+.md-typeset table:not([class]),
+.md-typeset .admonition,
+.md-typeset details {
+  font-size: 0.875em;
+}
+
+/* Supporting UI uses an explicit readable size, without changing the theme's
+   rem-based dimensions or its larger-screen breakpoints. */
+.md-source,
+.md-typeset .tabbed-labels > label,
+.md-search-result__meta,
+.md-search-result .md-typeset,
+.md-skip,
+.md-copyright {
+  font-size: 14px;
+}
+
+.md-typeset > p,
+.md-typeset > ul,
+.md-typeset > ol {
+  max-inline-size: 65ch;
+  text-wrap: pretty;
+}
+
+.md-typeset a:not(.headerlink) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.md-search-result__meta {
+  color: var(--md-default-fg-color);
+}
+
+/* Search snippets are previews. Wrap them so keyboard users do not encounter
+   nested, unfocusable scroll areas; canonical code blocks retain scrolling. */
+.md-search-result pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  max-height: none;
+}
+
+/* Preserve syntax categories while clearing AA contrast on slate code wells. */
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #a4bff0;
+  --md-accent-fg-color: #a4bff0;
+  --md-code-hl-color: #9cbbff;
+  --md-code-hl-number-color: #ef9b8f;
+  --md-code-hl-special-color: #ed94b0;
+  --md-code-hl-function-color: #d79de3;
+  --md-code-hl-constant-color: #b5a3f2;
+  --md-code-hl-keyword-color: #a4bff0;
+  --md-code-hl-string-color: #78cba0;
+}
