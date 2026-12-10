@@ -896,6 +896,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#high-availability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        High availability
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="High availability">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebuild-a-clickhouse-replica-that-lost-its-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rebuild a ClickHouse replica that lost its disk
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrade" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1659,6 +1687,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#high-availability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        High availability
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="High availability">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebuild-a-clickhouse-replica-that-lost-its-disk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rebuild a ClickHouse replica that lost its disk
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrade" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1760,6 +1816,24 @@ backend-protocol annotation to HTTPS as appropriate.</p>
   Keeper nodes and Replicated tables. <code>storage.coldStorage</code> adds each replica's
   cold PVC. See <a href="../scaling/">Scaling and retention</a>.</li>
 </ul>
+<h2 id="high-availability">High availability</h2>
+<p><code>highAvailability.enabled=true</code> replicates ClickHouse and Keeper only. Also set
+<code>replicaCount</code> to 2 or more, otherwise losing one node can stop ingest. Postgres
+remains a single instance, so losing its node is still an outage. Replicas are
+spread across nodes by preference; setting <code>affinity</code> replaces that default.</p>
+<h3 id="rebuild-a-clickhouse-replica-that-lost-its-disk">Rebuild a ClickHouse replica that lost its disk</h3>
+<p>A replica that restarts with an empty volume reports Ready but has no <code>otel</code>
+database, so queries routed to it fail. Keeper still holds its old
+registration, and <code>helm upgrade</code> fails until you remove it. For a lost
+<code>clickhouse-2</code>:</p>
+<div class="highlight"><pre><span></span><code>ch<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>tracemelt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span>clickhouse<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'clickhouse-client --user tracemelt --password "$CLICKHOUSE_PASSWORD"'</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
+
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"SYSTEM DROP DATABASE REPLICA 'clickhouse-2' FROM SHARD '01' FROM ZKPATH '/clickhouse/databases/otel'"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-0
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"CREATE DATABASE otel ENGINE = Replicated('/clickhouse/databases/otel', '{shard}', '{replica}')"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-2
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"SYSTEM DROP REPLICA 'clickhouse-2' FROM DATABASE otel"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-0
+</code></pre></div>
+<p>Tables and rows then copy back from the healthy replicas.</p>
 <h2 id="upgrade">Upgrade</h2>
 <p>See <a href="../upgrades/">Upgrades</a>. Always back up both databases before <code>helm upgrade</code>.</p>
 
