@@ -103,6 +103,55 @@ arrive and recovers the trace. Not verified: any run on a real Kubernetes cluste
 (Keeper readiness, the DNS resolver to sampler pods, pod loss of a collector
 gateway), a full Phase 2 to 3 upgrade of ClickHouse, and Helm lint in CI.
 
+## Phase 4: hosted service and customer onboarding
+
+State: planned. Existing SDKs, tenant scopes, service accounts and quotas are
+foundations; the self-service hosted customer journey is not built or verified.
+
+Delivery model: we operate a shared tracemelt backend and web UI. Customers
+install `tracemelt` with `npm install tracemelt` or `pip install tracemelt`,
+initialize it with their service token and hosted OTLP endpoint, restart their
+application, and sign in to our web UI to view their telemetry. Package
+installation alone does not enable collection. Supported automatic
+instrumentation collects supported signals; business metrics require explicit
+instrumentation. Customers do not need to deploy ClickHouse, Postgres,
+collectors or the tracemelt UI.
+
+Planned scope:
+
+- Signup, organization creation and login, with automatic tenant provisioning
+  and tenant-scoped customer roles. Global operator administration stays
+  separate from customer access.
+- Guided service setup with secure service-token issuance, one-time token
+  display, rotation and revocation, plus copyable Node.js and Python
+  initialization examples containing the hosted endpoint.
+- First-data verification in the web UI, with actionable guidance when
+  telemetry has not arrived and a path to the service's metrics, traces and logs.
+- Shared hosting with enforced tenant isolation, per-tenant ingest and
+  cardinality limits, retention policies and usage visibility. Capacity and
+  operating costs are measured from telemetry volume, retention and query load.
+- Repeatable versioned releases using the published container images described
+  below, trusted TLS, verified production identity-provider integration,
+  off-server database backups with tested restoration, monitoring, and
+  documented upgrades, rollback and incident recovery.
+
+Acceptance:
+
+- A new customer can sign up, create a service, install and initialize either
+  published SDK, and find its telemetry in the hosted UI without deploying
+  backend infrastructure or requiring manual database changes by an operator.
+- Two independent customer organizations cannot ingest into, query or manage
+  each other's data or resources, including by supplying forged tenant labels
+  or identifiers. Customer roles never receive global admin access.
+- Token rotation and revocation, quota rejection, and SDK behavior during a
+  backend outage are verified end to end. First-data guidance works for both
+  successful setup and missing or invalid configuration.
+- Representative customer traffic is load-tested to establish supported ingest
+  rates, query concurrency, storage growth and a monthly infrastructure budget.
+- Production deployment, backup restoration and upgrade/rollback checks pass in
+  the actual hosting environment before customer launch. Any remaining
+  single-instance failure points and recovery expectations are documented.
+
 ## Future scope
 
 State: planned. No code exists for these items.
