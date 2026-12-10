@@ -48,13 +48,18 @@ spec:
         app.kubernetes.io/name: clickhouse
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      affinity: {{- include "tracemelt.spreadAffinity" (dict "root" . "name" "clickhouse") | nindent 8 }}
       containers:
         - name: clickhouse
           image: {{ .Values.images.clickhouse }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
+            {{- if not .Values.highAvailability.enabled }}
+            # In HA, schema-init creates otel as a Replicated database. The image
+            # would pre-create it as Atomic if this were set.
             - name: CLICKHOUSE_DB
               value: otel
+            {{- end }}
             - name: CLICKHOUSE_USER
               value: tracemelt
             - name: CLICKHOUSE_PASSWORD

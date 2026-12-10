@@ -9,6 +9,8 @@ metadata:
   labels: {{- include "tracemelt.labels" . | nindent 4 }}
 spec:
   clusterIP: None
+  # Peers must resolve each other before any of them can be ready.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: clickhouse-keeper
     app.kubernetes.io/instance: {{ .Release.Name }}
@@ -24,6 +26,8 @@ metadata:
 spec:
   serviceName: clickhouse-keeper
   replicas: 3
+  # No member is ready without a quorum, so all of them have to start together.
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app.kubernetes.io/name: clickhouse-keeper
@@ -34,6 +38,13 @@ spec:
         app.kubernetes.io/name: clickhouse-keeper
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      affinity: {{- include "tracemelt.spreadAffinity" (dict "root" . "name" "clickhouse-keeper") | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
       initContainers:
         - name: render-config
           image: busybox:1.37.0

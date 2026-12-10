@@ -85,6 +85,31 @@ backend-protocol annotation to HTTPS as appropriate.
   Keeper nodes and Replicated tables. `storage.coldStorage` adds each replica's
   cold PVC. See [Scaling and retention](scaling.md).
 
+## High availability
+
+`highAvailability.enabled=true` replicates ClickHouse and Keeper only. Also set
+`replicaCount` to 2 or more, otherwise losing one node can stop ingest. Postgres
+remains a single instance, so losing its node is still an outage. Replicas are
+spread across nodes by preference; setting `affinity` replaces that default.
+
+### Rebuild a ClickHouse replica that lost its disk
+
+A replica that restarts with an empty volume reports Ready but has no `otel`
+database, so queries routed to it fail. Keeper still holds its old
+registration, and `helm upgrade` fails until you remove it. For a lost
+`clickhouse-2`:
+
+```bash
+ch() { kubectl -n tracemelt exec -i "$1" -c clickhouse -- \
+  sh -c 'clickhouse-client --user tracemelt --password "$CLICKHOUSE_PASSWORD"'; }
+
+echo "SYSTEM DROP DATABASE REPLICA 'clickhouse-2' FROM SHARD '01' FROM ZKPATH '/clickhouse/databases/otel'" | ch clickhouse-0
+echo "CREATE DATABASE otel ENGINE = Replicated('/clickhouse/databases/otel', '{shard}', '{replica}')" | ch clickhouse-2
+echo "SYSTEM DROP REPLICA 'clickhouse-2' FROM DATABASE otel" | ch clickhouse-0
+```
+
+Tables and rows then copy back from the healthy replicas.
+
 ## Upgrade
 
 See [Upgrades](upgrades.md). Always back up both databases before `helm upgrade`.

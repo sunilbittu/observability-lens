@@ -41,3 +41,20 @@ affinity: {{- toYaml . | nindent 2 }}
 tolerations: {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end -}}
+
+{{/* .Values.affinity wins; otherwise prefer one replica per node. */}}
+{{- define "tracemelt.spreadAffinity" -}}
+{{- if .root.Values.affinity -}}
+{{- toYaml .root.Values.affinity -}}
+{{- else -}}
+podAntiAffinity:
+  preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: {{ .name }}
+            app.kubernetes.io/instance: {{ .root.Release.Name }}
+{{- end -}}
+{{- end -}}
