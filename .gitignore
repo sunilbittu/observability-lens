@@ -10,4 +10,5 @@ node_modules/
 api/ui/test-results/
 api/ui/playwright-report/
 .tools/
-.impeccable/
+.impeccable/*
+!.impeccable/config.json

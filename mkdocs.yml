@@ -2,6 +2,9 @@ site_name: tracemelt
 site_url: https://sunilbittu.github.io/observability-lens/
 repo_url: https://github.com/sunilbittu/observability-lens
 
+extra_css:
+  - stylesheets/readability.css
+
 theme:
   name: material
   palette:

@@ -1,0 +1,99 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.092Z",
+        "reason": "Agent: root DESIGN.md explicitly describes the React console, while these generated pages are the separate Material documentation reading surface; verified both layouts in Chromium."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.127Z",
+        "reason": "Agent: Material documentation typography is independent of the React console font tokens; this task preserves the existing documentation theme."
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.159Z",
+        "reason": "Agent: Material documentation components are independent of the React console radius tokens; existing readable notice and search geometry is preserved."
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          "site/assets/stylesheets/main*.css"
+        ],
+        "createdAt": "2026-12-10T17:12:34.189Z",
+        "reason": "Agent: this generated upstream Material stylesheet defines the independent documentation type scale, not the React console scale."
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.219Z",
+        "reason": "Agent: static analysis assumes a 16px root instead of Material's computed 20px root. Chromium checks across all 29 pages at 390, 900 and 1440px verify visible reading text; tables and notices compute to 14px."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.249Z",
+        "reason": "Agent: findings identify the search scroll viewport, not a text container. Material result links and metadata own the text insets; verified desktop and mobile search rendering and clicks."
+      },
+      {
+        "rule": "overused-font",
+        "value": "roboto",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.283Z",
+        "reason": "Agent: preserve the incumbent Material documentation reading typography during this legibility fix; Roboto is the neutral docs body face, not a new brand identity."
+      },
+      {
+        "rule": "em-dash-overuse",
+        "value": "*",
+        "files": [
+          "site/operations/kubernetes/index.html"
+        ],
+        "createdAt": "2026-12-10T17:12:34.315Z",
+        "reason": "Agent: source contains no em dashes. Detector counts literal double-hyphen kubectl command flags inside code examples; changing them would break the documented commands."
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "site/assets/stylesheets/main*.css",
+          "site/assets/stylesheets/palette*.css"
+        ],
+        "createdAt": "2026-12-10T17:13:26.698Z",
+        "reason": "Agent: generated upstream Material theme palettes belong to the documentation surface; React console DESIGN.md colors do not apply."
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "site/assets/stylesheets/main*.css"
+        ],
+        "createdAt": "2026-12-10T17:13:26.734Z",
+        "reason": "Agent: generated upstream Material geometry belongs to the documentation surface; React console DESIGN.md radius tokens do not apply."
+      }
+    ]
+  }
+}
