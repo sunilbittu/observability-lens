@@ -908,10 +908,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#rebuild-a-clickhouse-replica-that-lost-its-disk" class="md-nav__link">
+  <a href="#a-clickhouse-replica-that-loses-its-disk" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rebuild a ClickHouse replica that lost its disk
+        A ClickHouse replica that loses its disk
       
     </span>
   </a>
@@ -1699,10 +1699,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#rebuild-a-clickhouse-replica-that-lost-its-disk" class="md-nav__link">
+  <a href="#a-clickhouse-replica-that-loses-its-disk" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rebuild a ClickHouse replica that lost its disk
+        A ClickHouse replica that loses its disk
       
     </span>
   </a>
@@ -1821,19 +1821,19 @@ backend-protocol annotation to HTTPS as appropriate.</p>
 <code>replicaCount</code> to 2 or more, otherwise losing one node can stop ingest. Postgres
 remains a single instance, so losing its node is still an outage. Replicas are
 spread across nodes by preference; setting <code>affinity</code> replaces that default.</p>
-<h3 id="rebuild-a-clickhouse-replica-that-lost-its-disk">Rebuild a ClickHouse replica that lost its disk</h3>
-<p>A replica that restarts with an empty volume reports Ready but has no <code>otel</code>
-database, so queries routed to it fail. Keeper still holds its old
-registration, and <code>helm upgrade</code> fails until you remove it. For a lost
-<code>clickhouse-2</code>:</p>
-<div class="highlight"><pre><span></span><code>ch<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>tracemelt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span>clickhouse<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'clickhouse-client --user tracemelt --password "$CLICKHOUSE_PASSWORD"'</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
-
-<span class="nb">echo</span><span class="w"> </span><span class="s2">"SYSTEM DROP DATABASE REPLICA 'clickhouse-2' FROM SHARD '01' FROM ZKPATH '/clickhouse/databases/otel'"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-0
-<span class="nb">echo</span><span class="w"> </span><span class="s2">"CREATE DATABASE otel ENGINE = Replicated('/clickhouse/databases/otel', '{shard}', '{replica}')"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-2
-<span class="nb">echo</span><span class="w"> </span><span class="s2">"SYSTEM DROP REPLICA 'clickhouse-2' FROM DATABASE otel"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>ch<span class="w"> </span>clickhouse-0
+<h3 id="a-clickhouse-replica-that-loses-its-disk">A ClickHouse replica that loses its disk</h3>
+<p>No action is needed. A <code>replica-repair</code> container in each ClickHouse pod notices
+that <code>otel</code> is missing while another replica is active, drops the lost replica's
+registrations from Keeper, recreates the database and waits for the data to copy
+back. The pod stays out of the <code>clickhouse</code> Service until that finishes. Follow
+it with:</p>
+<div class="highlight"><pre><span></span><code>kubectl<span class="w"> </span>-n<span class="w"> </span>tracemelt<span class="w"> </span>logs<span class="w"> </span>clickhouse-2<span class="w"> </span>-c<span class="w"> </span>replica-repair
 </code></pre></div>
-<p>Tables and rows then copy back from the healthy replicas.</p>
+<p>The repair needs at least one other active replica. If every replica loses its
+disk, <a href="../backup-and-restore/">restore from a backup</a>. Dropping <code>otel</code> by hand on
+a single replica is undone the same way.</p>
+<p><code>scripts/replica-rebuild-test.sh</code> checks this on a test cluster. It deletes a
+replica's volumes, so never run it against data you need.</p>
 <h2 id="upgrade">Upgrade</h2>
 <p>See <a href="../upgrades/">Upgrades</a>. Always back up both databases before <code>helm upgrade</code>.</p>
 
