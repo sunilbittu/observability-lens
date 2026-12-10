@@ -47,6 +47,10 @@ spec:
       labels:
         app.kubernetes.io/name: clickhouse
         app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- if .Values.highAvailability.enabled }}
+      annotations:
+        checksum/replica-script: {{ .Files.Get "files/replica.sh" | sha256sum }}
+      {{- end }}
     spec:
       affinity: {{- include "tracemelt.spreadAffinity" (dict "root" . "name" "clickhouse") | nindent 8 }}
       containers:
@@ -64,6 +68,9 @@ spec:
               value: tracemelt
             - name: CLICKHOUSE_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-admin-password } }
+            {{- if .Values.highAvailability.enabled }}
+            - { name: REPLICAS, value: {{ .Values.highAvailability.clickhouseReplicas | quote }} }
+            {{- end }}
             - name: TRACEMELT_CLICKHOUSE_READER_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-reader-password } }
             - name: TRACEMELT_CLICKHOUSE_READER_GRANT
@@ -80,10 +87,20 @@ spec:
             - { name: prometheus, containerPort: 9363 }
           readinessProbe:
             exec:
+              {{- if .Values.highAvailability.enabled }}
+              command: ["sh", "/opt/tracemelt/replica.sh", "ready"]
+              {{- else }}
               command: ["sh", "-c", "clickhouse-client --user tracemelt --password \"$CLICKHOUSE_PASSWORD\" -q 'SELECT 1'"]
+              {{- end }}
+            {{- if .Values.highAvailability.enabled }}
+            timeoutSeconds: 5
+            {{- end }}
             initialDelaySeconds: 5
             periodSeconds: 5
           volumeMounts:
+            {{- if .Values.highAvailability.enabled }}
+            - { name: config, mountPath: /opt/tracemelt/replica.sh, subPath: replica.sh }
+            {{- end }}
             - { name: data, mountPath: /var/lib/clickhouse }
             - { name: cold, mountPath: /var/lib/clickhouse/cold }
             - { name: config, mountPath: /etc/clickhouse-server/config.d/tracemelt-tiering.xml, subPath: tiering.xml }
@@ -96,6 +113,21 @@ spec:
             - { name: config, mountPath: /etc/clickhouse-server/config.d/tracemelt-metrics.xml, subPath: metrics.xml }
             - { name: config, mountPath: /etc/clickhouse-server/config.d/tracemelt-backups.xml, subPath: backups.xml }
           resources: {{- .Values.resources | toYaml | nindent 12 }}
+        {{- if .Values.highAvailability.enabled }}
+        # Rebuilds this replica if it restarts with an empty disk.
+        - name: replica-repair
+          image: {{ .Values.images.clickhouse }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["sh", "/opt/tracemelt/replica.sh", "repair"]
+          env:
+            - { name: REPLICAS, value: {{ .Values.highAvailability.clickhouseReplicas | quote }} }
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: clickhouse-admin-password } }
+          volumeMounts:
+            - { name: config, mountPath: /opt/tracemelt/replica.sh, subPath: replica.sh }
+            - { name: data, mountPath: /var/lib/clickhouse }
+          resources: {{- .Values.resources | toYaml | nindent 12 }}
+        {{- end }}
       volumes:
         - name: config
           configMap: { name: {{ .Release.Name }}-config }

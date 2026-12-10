@@ -92,23 +92,24 @@ backend-protocol annotation to HTTPS as appropriate.
 remains a single instance, so losing its node is still an outage. Replicas are
 spread across nodes by preference; setting `affinity` replaces that default.
 
-### Rebuild a ClickHouse replica that lost its disk
+### A ClickHouse replica that loses its disk
 
-A replica that restarts with an empty volume reports Ready but has no `otel`
-database, so queries routed to it fail. Keeper still holds its old
-registration, and `helm upgrade` fails until you remove it. For a lost
-`clickhouse-2`:
+No action is needed. A `replica-repair` container in each ClickHouse pod notices
+that `otel` is missing while another replica is active, drops the lost replica's
+registrations from Keeper, recreates the database and waits for the data to copy
+back. The pod stays out of the `clickhouse` Service until that finishes. Follow
+it with:
 
 ```bash
-ch() { kubectl -n tracemelt exec -i "$1" -c clickhouse -- \
-  sh -c 'clickhouse-client --user tracemelt --password "$CLICKHOUSE_PASSWORD"'; }
-
-echo "SYSTEM DROP DATABASE REPLICA 'clickhouse-2' FROM SHARD '01' FROM ZKPATH '/clickhouse/databases/otel'" | ch clickhouse-0
-echo "CREATE DATABASE otel ENGINE = Replicated('/clickhouse/databases/otel', '{shard}', '{replica}')" | ch clickhouse-2
-echo "SYSTEM DROP REPLICA 'clickhouse-2' FROM DATABASE otel" | ch clickhouse-0
+kubectl -n tracemelt logs clickhouse-2 -c replica-repair
 ```
 
-Tables and rows then copy back from the healthy replicas.
+The repair needs at least one other active replica. If every replica loses its
+disk, [restore from a backup](backup-and-restore.md). Dropping `otel` by hand on
+a single replica is undone the same way.
+
+`scripts/replica-rebuild-test.sh` checks this on a test cluster. It deletes a
+replica's volumes, so never run it against data you need.
 
 ## Upgrade
 

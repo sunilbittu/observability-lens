@@ -17,4 +17,5 @@ data:
   tail-sampler.yaml: |{{ .Files.Get "files/tail-sampler.yaml" | nindent 4 }}
   ha.xml: |{{ .Files.Get "files/ha.xml" | nindent 4 }}
   keeper.xml: |{{ .Files.Get "files/keeper.xml" | nindent 4 }}
+  replica.sh: |{{ .Files.Get "files/replica.sh" | nindent 4 }}
   schema-init-ha.yaml: |{{ .Files.Get "files/schema-init-ha.yaml" | nindent 4 }}
